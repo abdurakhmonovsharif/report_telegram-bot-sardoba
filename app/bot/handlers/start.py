@@ -19,6 +19,7 @@ from app.bot.keyboards import (
 )
 from app.bot.states import OnboardingStates
 from app.db.database import Database
+from app.services.report_sender import BRANCH_GROUP_WAREHOUSE_SLUGS
 
 router = Router(name="start")
 router.message.filter(F.chat.type == ChatType.PRIVATE)
@@ -67,6 +68,41 @@ async def _is_group_admin(bot: Bot, chat_id: int, user_id: int) -> bool:
     except Exception:
         return False
     return member.status in {ChatMemberStatus.CREATOR, ChatMemberStatus.ADMINISTRATOR}
+
+
+BRANCH_SETGROUP_ALIASES = {
+    "geofizika": "geofizika",
+    "geofizik": "geofizika",
+    "геофизика": "geofizika",
+    "gijdivon": "gijdivon",
+    "gijduvon": "gijdivon",
+    "g'ijduvon": "gijdivon",
+    "gijduvan": "gijdivon",
+    "гиждуван": "gijdivon",
+    "гиждувон": "gijdivon",
+    "severniy": "severniy",
+    "severny": "severniy",
+    "severnyy": "severniy",
+    "северный": "severniy",
+    "mk5": "mk5",
+    "mk-5": "mk5",
+    "mk_5": "mk5",
+    "мк5": "mk5",
+    "мк-5": "mk5",
+}
+
+
+def _normalize_branch_target(value: str) -> str | None:
+    normalized = (
+        value.strip()
+        .lower()
+        .replace(" ", "")
+        .replace("’", "'")
+        .replace("`", "'")
+        .replace("ʻ", "'")
+        .replace("‘", "'")
+    )
+    return BRANCH_SETGROUP_ALIASES.get(normalized)
 
 
 def _normalize_operation_group_target(value: str) -> str | None:
@@ -320,6 +356,59 @@ async def setgroup_command(
     warehouse = await db.get_warehouse_by_slug(warehouse_slug)
     if warehouse is None or not warehouse.get("is_active"):
         await message.answer(t("setgroup_unknown_warehouse", lang))
+        return
+
+    raw_branch = raw_parts[1] if len(raw_parts) > 1 else ""
+    if raw_branch:
+        branch_slug = _normalize_branch_target(raw_branch)
+        branch = await db.get_branch_by_slug(branch_slug) if branch_slug else None
+        if warehouse_slug not in BRANCH_GROUP_WAREHOUSE_SLUGS or branch is None or not branch.get("is_active"):
+            await message.answer(t("setgroup_unknown_branch", lang))
+            await message.answer(t("setgroup_usage", lang))
+            return
+
+        binding = await db.bind_warehouse_branch_group(
+            warehouse_id=int(warehouse["id"]),
+            branch_id=int(branch["id"]),
+            group_chat_id=int(message.chat.id),
+            group_chat_title=message.chat.title,
+        )
+        if binding is None:
+            await message.answer(t("safe_error", lang))
+            return
+
+        context = {
+            "warehouse_id": warehouse["id"],
+            "warehouse_slug": warehouse["slug"],
+            "warehouse_name": warehouse["name"],
+            "branch_id": branch["id"],
+            "branch_slug": branch["slug"],
+            "group_chat_id": message.chat.id,
+            "group_chat_title": message.chat.title,
+        }
+        await db.log_event(
+            level="INFO",
+            event_type="warehouse_branch_group_bound",
+            message="Warehouse branch group binding updated from Telegram command",
+            context={**context, "telegram_user_id": message.from_user.id},
+        )
+        await db.log_audit(
+            actor_type="telegram_user",
+            actor_user_id=user["id"],
+            action_type="warehouse_branch_group_bound",
+            entity_type="warehouse",
+            entity_id=int(warehouse["id"]),
+            message="Пользователь привязал Telegram-группу к складу филиала через команду /setgroup.",
+            meta=context,
+        )
+        await message.answer(
+            t(
+                "setgroup_branch_success",
+                lang,
+                warehouse=warehouse["name"],
+                branch=branch.get("bot_name") or branch["slug"],
+            )
+        )
         return
 
     updated = await db.bind_warehouse_group(

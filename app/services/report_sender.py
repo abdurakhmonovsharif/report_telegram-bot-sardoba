@@ -20,6 +20,9 @@ OPERATION_LABELS = {
     "act_razbora": "Акт разбора",
 }
 
+# Warehouses whose reports also go to every per-branch group bound to them.
+BRANCH_GROUP_WAREHOUSE_SLUGS = frozenset({"kitchen"})
+
 
 class ReportSender:
     def __init__(self, bot: Bot, settings: Settings, db: Database) -> None:
@@ -45,11 +48,82 @@ class ReportSender:
             if target_group_id is None:
                 raise ValueError("No Telegram group mapping for act_razbora reports")
 
-            file_ids = self._extract_file_ids(photos)
-            caption = self._build_caption(request_record, user_record, photos_count=len(file_ids))
+            await self._deliver(
+                request_record=request_record,
+                target_group_ids=[target_group_id],
+                photos=photos,
+                user_record=user_record,
+            )
+            return
+
+        warehouse = request_record["warehouse"]
+        warehouse_record: dict | None = None
+        warehouse_slug: str | None = None
+        warehouse_group_chat_id: int | None = None
+        target_warehouse_id = request_record.get("warehouse_id")
+
+        if target_warehouse_id:
+            warehouse_record = await self.db.get_warehouse_by_id(int(target_warehouse_id))
+            if warehouse_record:
+                warehouse = warehouse_record.get("name") or warehouse
+        elif warehouse:
+            warehouse_record = await self.db.get_active_warehouse_by_name(str(warehouse))
+        if warehouse_record:
+            warehouse_slug = warehouse_record.get("slug")
+            warehouse_group_chat_id = warehouse_record.get("group_chat_id")
+
+        target_group_id = warehouse_group_chat_id or self.settings.group_for_warehouse(
+            warehouse_slug=warehouse_slug,
+            warehouse_name=warehouse,
+        )
+        if target_group_id is None and warehouse:
+            target_group_id = self.settings.group_for(branch, warehouse)
+
+        target_group_ids: list[int] = []
+        if target_group_id is not None:
+            target_group_ids.append(int(target_group_id))
+
+        if warehouse_record and warehouse_slug in BRANCH_GROUP_WAREHOUSE_SLUGS:
+            branch_groups = await self.db.list_warehouse_branch_groups(int(warehouse_record["id"]))
+            target_group_ids.extend(
+                int(group["group_chat_id"])
+                for group in branch_groups
+                if group.get("group_chat_id") is not None
+            )
+
+        target_group_ids = list(dict.fromkeys(target_group_ids))
+        if not target_group_ids:
+            raise ValueError(
+                f"No Telegram group mapping for branch='{branch}', warehouse='{warehouse}'"
+            )
+
+        await self._deliver(
+            request_record=request_record,
+            target_group_ids=target_group_ids,
+            photos=photos,
+            user_record=user_record,
+        )
+
+    async def _deliver(
+        self,
+        *,
+        request_record: dict,
+        target_group_ids: list[int],
+        photos: list[str | Mapping[str, Any]],
+        user_record: dict,
+    ) -> None:
+        """Send to every target; fail only when no target received the report."""
+        file_ids = self._extract_file_ids(photos)
+        caption = self._build_caption(request_record, user_record, photos_count=len(file_ids))
+
+        last_error: TelegramAPIError | None = None
+        delivered = 0
+        for target_group_id in target_group_ids:
             try:
                 await self._send_report_payload(target_group_id=target_group_id, file_ids=file_ids, caption=caption)
+                delivered += 1
             except TelegramAPIError as exc:
+                last_error = exc
                 await self.db.log_event(
                     level="ERROR",
                     event_type="telegram_api_error",
@@ -60,54 +134,9 @@ class ReportSender:
                         "error": str(exc),
                     },
                 )
-                raise
-            return
 
-        warehouse = request_record["warehouse"]
-        warehouse_slug: str | None = None
-        warehouse_group_chat_id: int | None = None
-        target_warehouse_id = request_record.get("warehouse_id")
-
-        if target_warehouse_id:
-            warehouse_record = await self.db.get_warehouse_by_id(int(target_warehouse_id))
-            if warehouse_record:
-                warehouse_slug = warehouse_record.get("slug")
-                warehouse_group_chat_id = warehouse_record.get("group_chat_id")
-                warehouse = warehouse_record.get("name") or warehouse
-        elif warehouse:
-            warehouse_record = await self.db.get_active_warehouse_by_name(str(warehouse))
-            if warehouse_record:
-                warehouse_slug = warehouse_record.get("slug")
-                warehouse_group_chat_id = warehouse_record.get("group_chat_id")
-
-        target_group_id = warehouse_group_chat_id or self.settings.group_for_warehouse(
-            warehouse_slug=warehouse_slug,
-            warehouse_name=warehouse,
-        )
-        if target_group_id is None and warehouse:
-            target_group_id = self.settings.group_for(branch, warehouse)
-        if target_group_id is None:
-            raise ValueError(
-                f"No Telegram group mapping for branch='{branch}', warehouse='{warehouse}'"
-            )
-
-        file_ids = self._extract_file_ids(photos)
-        caption = self._build_caption(request_record, user_record, photos_count=len(file_ids))
-
-        try:
-            await self._send_report_payload(target_group_id=target_group_id, file_ids=file_ids, caption=caption)
-        except TelegramAPIError as exc:
-            await self.db.log_event(
-                level="ERROR",
-                event_type="telegram_api_error",
-                message="Telegram API error while sending report",
-                context={
-                    "request_id": request_record["id"],
-                    "target_group_id": target_group_id,
-                    "error": str(exc),
-                },
-            )
-            raise
+        if delivered == 0 and last_error is not None:
+            raise last_error
 
     async def _send_report_payload(self, *, target_group_id: int, file_ids: list[str], caption: str) -> None:
         if file_ids:
