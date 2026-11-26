@@ -272,9 +272,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Please use the buttons.",
     },
     "setgroup_usage": {
-        "uz": "Guruhda /setgroup bar, /setgroup kitchen, /setgroup supplies, /setgroup meat yoki /setgroup aktrazbora ko'rinishida yuboring.",
-        "ru": "В группе отправьте /setgroup bar, /setgroup kitchen, /setgroup supplies, /setgroup meat или /setgroup aktrazbora.",
-        "en": "In the group send /setgroup bar, /setgroup kitchen, /setgroup supplies, /setgroup meat or /setgroup aktrazbora.",
+        "uz": "Guruhda /setgroup bar, /setgroup kitchen, /setgroup supplies, /setgroup meat yoki /setgroup aktrazbora ko'rinishida yuboring. Filial oshxonasi uchun: /setgroup kitchen geofizika (gijduvon, severniy, mk5).",
+        "ru": "В группе отправьте /setgroup bar, /setgroup kitchen, /setgroup supplies, /setgroup meat или /setgroup aktrazbora. Для кухни филиала: /setgroup kitchen geofizika (gijduvon, severniy, mk5).",
+        "en": "In the group send /setgroup bar, /setgroup kitchen, /setgroup supplies, /setgroup meat or /setgroup aktrazbora. For a branch kitchen: /setgroup kitchen geofizika (gijduvon, severniy, mk5).",
     },
     "setgroup_group_only": {
         "uz": "Bu buyruq faqat guruh ichida ishlaydi.",
@@ -300,6 +300,16 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "uz": "\"{operation}\" xabarlari ushbu guruhga biriktirildi.",
         "ru": "Отчеты \"{operation}\" привязаны к этой группе.",
         "en": "\"{operation}\" reports have been linked to this group.",
+    },
+    "setgroup_branch_success": {
+        "uz": "\"{branch}\" filialining \"{warehouse}\" skladi ushbu guruhga biriktirildi.",
+        "ru": "Склад \"{warehouse}\" филиала \"{branch}\" привязан к этой группе.",
+        "en": "Warehouse \"{warehouse}\" of branch \"{branch}\" has been linked to this group.",
+    },
+    "setgroup_unknown_branch": {
+        "uz": "Noto'g'ri filial. Filial guruhi faqat oshxona uchun: /setgroup kitchen geofizika, gijduvon, severniy yoki mk5.",
+        "ru": "Неверный филиал. Группа филиала доступна только для кухни: /setgroup kitchen geofizika, gijduvon, severniy или mk5.",
+        "en": "Unknown branch. Branch groups are only for the kitchen: /setgroup kitchen geofizika, gijduvon, severniy or mk5.",
     },
 }
 

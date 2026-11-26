@@ -401,6 +401,16 @@ class Database:
             """
         )
 
+    async def get_branch_by_slug(self, slug: str) -> dict[str, Any] | None:
+        return await self.fetchrow(
+            """
+            SELECT id, code, slug, bot_name, admin_name, sort_order, is_active, created_at, updated_at
+            FROM branches
+            WHERE slug = $1
+            """,
+            slug,
+        )
+
     async def get_branch_by_id(self, branch_id: int) -> dict[str, Any] | None:
         return await self.fetchrow(
             """
@@ -510,21 +520,104 @@ class Database:
         group_chat_id: int,
         group_chat_title: str | None,
     ) -> dict[str, Any] | None:
-        return await self.fetchrow(
+        async with self._require_pool().acquire() as conn:
+            async with conn.transaction():
+                await conn.execute(
+                    "DELETE FROM warehouse_branch_group_bindings WHERE group_chat_id = $1",
+                    group_chat_id,
+                )
+                row = await conn.fetchrow(
+                    """
+                    UPDATE warehouses
+                    SET
+                        group_chat_id = $2,
+                        group_chat_title = $3,
+                        group_linked_at = NOW(),
+                        updated_at = NOW()
+                    WHERE id = $1
+                    RETURNING *
+                    """,
+                    warehouse_id,
+                    group_chat_id,
+                    group_chat_title,
+                )
+        return _record_to_dict(row)
+
+    async def list_warehouse_branch_groups(self, warehouse_id: int) -> list[dict[str, Any]]:
+        return await self.fetch(
             """
-            UPDATE warehouses
-            SET
-                group_chat_id = $2,
-                group_chat_title = $3,
-                group_linked_at = NOW(),
-                updated_at = NOW()
-            WHERE id = $1
-            RETURNING *
+            SELECT
+                wbg.warehouse_id,
+                wbg.branch_id,
+                b.slug AS branch_slug,
+                b.bot_name AS branch_bot_name,
+                b.admin_name AS branch_admin_name,
+                wbg.group_chat_id,
+                wbg.group_chat_title,
+                wbg.group_linked_at
+            FROM warehouse_branch_group_bindings wbg
+            JOIN branches b ON b.id = wbg.branch_id
+            WHERE wbg.warehouse_id = $1
+            ORDER BY b.sort_order, b.id
             """,
             warehouse_id,
-            group_chat_id,
-            group_chat_title,
         )
+
+    async def bind_warehouse_branch_group(
+        self,
+        *,
+        warehouse_id: int,
+        branch_id: int,
+        group_chat_id: int,
+        group_chat_title: str | None,
+    ) -> dict[str, Any] | None:
+        """Link a group to one branch of a warehouse; a group holds only one warehouse role."""
+        async with self._require_pool().acquire() as conn:
+            async with conn.transaction():
+                await conn.execute(
+                    """
+                    UPDATE warehouses
+                    SET group_chat_id = NULL, group_chat_title = NULL, group_linked_at = NULL, updated_at = NOW()
+                    WHERE group_chat_id = $1
+                    """,
+                    group_chat_id,
+                )
+                await conn.execute(
+                    """
+                    DELETE FROM warehouse_branch_group_bindings
+                    WHERE group_chat_id = $1
+                      AND NOT (warehouse_id = $2 AND branch_id = $3)
+                    """,
+                    group_chat_id,
+                    warehouse_id,
+                    branch_id,
+                )
+                row = await conn.fetchrow(
+                    """
+                    INSERT INTO warehouse_branch_group_bindings (
+                        warehouse_id,
+                        branch_id,
+                        group_chat_id,
+                        group_chat_title,
+                        group_linked_at,
+                        created_at,
+                        updated_at
+                    )
+                    VALUES ($1, $2, $3, $4, NOW(), NOW(), NOW())
+                    ON CONFLICT (warehouse_id, branch_id)
+                    DO UPDATE SET
+                        group_chat_id = EXCLUDED.group_chat_id,
+                        group_chat_title = EXCLUDED.group_chat_title,
+                        group_linked_at = NOW(),
+                        updated_at = NOW()
+                    RETURNING *
+                    """,
+                    warehouse_id,
+                    branch_id,
+                    group_chat_id,
+                    group_chat_title,
+                )
+        return _record_to_dict(row)
 
     async def get_operation_group_binding(self, operation_type: str) -> dict[str, Any] | None:
         return await self.fetchrow(

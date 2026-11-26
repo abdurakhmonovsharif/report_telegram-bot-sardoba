@@ -725,6 +725,30 @@ class AdminService:
             """,
             *params,
         )
+        branch_groups_by_warehouse: dict[int, list[dict[str, Any]]] = {}
+        if items:
+            branch_groups = await self.db.fetch(
+                """
+                SELECT
+                    wbg.warehouse_id,
+                    wbg.branch_id,
+                    b.slug AS branch_slug,
+                    b.admin_name AS branch_name,
+                    wbg.group_chat_id,
+                    wbg.group_chat_title,
+                    wbg.group_linked_at
+                FROM warehouse_branch_group_bindings wbg
+                JOIN branches b ON b.id = wbg.branch_id
+                WHERE wbg.warehouse_id = ANY($1::BIGINT[])
+                ORDER BY b.sort_order, b.id
+                """,
+                [int(item["id"]) for item in items],
+            )
+            for group in branch_groups:
+                warehouse_id = int(group.pop("warehouse_id"))
+                branch_groups_by_warehouse.setdefault(warehouse_id, []).append(group)
+        for item in items:
+            item["branch_groups"] = branch_groups_by_warehouse.get(int(item["id"]), [])
         return items, total
 
     async def create_warehouse(
