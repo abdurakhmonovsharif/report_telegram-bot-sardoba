@@ -89,6 +89,7 @@ class ReportSender:
                 int(group["group_chat_id"])
                 for group in branch_groups
                 if group.get("group_chat_id") is not None
+                and self._is_report_branch(request_record, group)
             )
 
         target_group_ids = list(dict.fromkeys(target_group_ids))
@@ -103,6 +104,20 @@ class ReportSender:
             photos=photos,
             user_record=user_record,
         )
+
+    @staticmethod
+    def _is_report_branch(request_record: Mapping[str, Any], group: Mapping[str, Any]) -> bool:
+        """A branch group only receives reports from its own branch."""
+        branch_id = request_record.get("branch_id")
+        if branch_id is not None:
+            return group.get("branch_id") is not None and int(group["branch_id"]) == int(branch_id)
+        branch_name = str(request_record.get("branch") or "").strip().lower()
+        if not branch_name:
+            return False
+        return branch_name in {
+            str(group.get(key) or "").strip().lower()
+            for key in ("branch_slug", "branch_bot_name", "branch_admin_name")
+        }
 
     async def _deliver(
         self,
