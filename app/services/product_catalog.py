@@ -26,6 +26,7 @@ from typing import Any, Iterable, Protocol
 from rapidfuzz import fuzz, process
 
 from app.core.product_icons import product_home_warehouse
+from app.services import catalog_events
 from app.core.product_text import extract_volume, normalize_product_name, strip_volume
 
 SUGGESTION_SCORE_CUTOFF = 65
@@ -33,7 +34,8 @@ SUGGESTION_SCORE_CUTOFF = 65
 RELATIVE_SCORE_WINDOW = 12
 SUGGESTION_LIMIT = 5
 SEARCH_LIMIT = 100
-CACHE_TTL_SECONDS = 300
+# Fallback only: admin panel changes reload the catalog at once (catalog_events).
+CACHE_TTL_SECONDS = 60
 FREQUENT_LIMIT = 6
 FREQUENT_DAYS = 120
 
@@ -89,6 +91,7 @@ class ProductCatalog:
         self._store = store
         self.allow_unknown = allow_unknown
         self._loaded_at = 0.0
+        self._version = catalog_events.version(catalog_events.PRODUCTS)
         self._products: dict[int, Product] = {}
         self._by_key: dict[tuple[str | None, str], Product] = {}
         self._home: dict[int, str | None] = {}
@@ -117,9 +120,14 @@ class ProductCatalog:
     async def refresh(self, *, force: bool = False) -> None:
         if self._store is None:
             return
-        if not force and time.monotonic() - self._loaded_at < CACHE_TTL_SECONDS:
+        current_version = catalog_events.version(catalog_events.PRODUCTS)
+        changed = current_version != self._version
+        if not force and not changed and time.monotonic() - self._loaded_at < CACHE_TTL_SECONDS:
             return
         rows = await self._store.list_active_products()
+        if changed:
+            self._frequent.clear()
+        self._version = current_version
         products = [
             Product(
                 id=int(row["id"]),

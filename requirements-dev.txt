@@ -1,0 +1,3 @@
+# Only for running the tests: python -m unittest discover -s tests
+-r requirements.txt
+httpx>=0.27.0,<1.0.0

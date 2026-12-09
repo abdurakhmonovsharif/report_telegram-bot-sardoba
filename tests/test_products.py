@@ -248,7 +248,7 @@ class IikoCatalogTests(unittest.TestCase):
                 writer.writerow(["01927", "Bagizagan Isabella", "", "шт", ""])
                 writer.writerow(["", "", "", "", ""])
             rows = read_rows(path)
-        self.assertEqual(rows, [{"external_id": "01927", "name": "Bagizagan Isabella", "unit": "шт"}])
+        self.assertEqual(rows, [{"code": "01927", "name": "Bagizagan Isabella", "unit": "шт"}])
 
 
 class UnitTests(unittest.IsolatedAsyncioTestCase):

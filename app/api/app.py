@@ -20,6 +20,8 @@ from app.api.routes import (
     dashboard_router,
     media_router,
     operations_router,
+    products_router,
+    suppliers_router,
     users_router,
 )
 from app.config import Settings, get_settings
@@ -131,6 +133,8 @@ def create_api_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(users_router)
     app.include_router(operations_router)
     app.include_router(catalog_router)
+    app.include_router(products_router)
+    app.include_router(suppliers_router)
     app.include_router(analytics_router)
     app.include_router(audit_router)
     app.include_router(media_router)

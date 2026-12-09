@@ -37,11 +37,17 @@ from app.bot.product_picker import (
     resolve_typed_product,
 )
 from app.bot.states import ArrivalStates
+from app.bot.supplier_picker import (
+    resolve_supplier_callback,
+    resolve_typed_supplier,
+    supplier_prompt,
+)
 from app.config import Settings
 from app.core.units import parse_quantity, quantity_example, unit_label
 from app.db.database import Database
 from app.services.product_catalog import ProductCatalog
 from app.services.request_service import ReportDeliveryError, RequestService
+from app.services.supplier_catalog import SupplierCatalog
 
 router = Router(name="arrival")
 router.message.filter(F.chat.type == ChatType.PRIVATE)
@@ -202,6 +208,9 @@ async def _submit_arrival(
             branch_id=data.get("branch_id"),
             warehouse_id=data.get("warehouse_id"),
             supplier_name=data.get("supplier_name"),
+            supplier_id=data.get("supplier_id"),
+            supplier_code=data.get("supplier_code"),
+            supplier_in_catalog=data.get("supplier_in_catalog"),
             request_date=data.get("request_date"),
             comment=data.get("comment"),
             info_text=data.get("info_text"),
@@ -295,6 +304,9 @@ async def arrival_select_warehouse(
         info_text=None,
         comment=None,
         supplier_name=None,
+        supplier_id=None,
+        supplier_code=None,
+        supplier_in_catalog=None,
         request_date=None,
     )
     await state.set_state(ArrivalStates.waiting_product_name)
@@ -546,8 +558,32 @@ async def arrival_without_invoice_photo(
     await callback.answer(t("photo_required_error", lang), show_alert=True)
 
 
+async def _ask_supplier(
+    *, reply: Message, state: FSMContext, lang: str, supplier_catalog: SupplierCatalog | None
+) -> None:
+    data = await state.get_data()
+    text, keyboard = await supplier_prompt(
+        lang=lang,
+        catalog=supplier_catalog,
+        warehouse_slug=data.get("warehouse_slug"),
+        prefix="arrival",
+    )
+    await reply.answer(text, reply_markup=keyboard)
+
+
+async def _accept_arrival_supplier(*, reply: Message, state: FSMContext, lang: str, fields: dict[str, Any]) -> None:
+    await state.update_data(**fields)
+    await state.set_state(ArrivalStates.waiting_date)
+    await reply.answer(t("date_prompt", lang), reply_markup=date_keyboard("arrival", lang))
+
+
 @router.callback_query(ArrivalStates.collecting_photos, F.data == "arrival:photos_done")
-async def arrival_photos_done(callback: CallbackQuery, state: FSMContext, db: Database) -> None:
+async def arrival_photos_done(
+    callback: CallbackQuery,
+    state: FSMContext,
+    db: Database,
+    supplier_catalog: SupplierCatalog | None = None,
+) -> None:
     lang = await get_user_language(db, callback.from_user)
     data = await state.get_data()
     photos = data.get("photos", [])
@@ -564,7 +600,7 @@ async def arrival_photos_done(callback: CallbackQuery, state: FSMContext, db: Da
     await state.set_state(ArrivalStates.waiting_supplier)
     if callback.message:
         await clear_inline_keyboard(callback)
-        await callback.message.answer(t("supplier_prompt", lang))
+        await _ask_supplier(reply=callback.message, state=state, lang=lang, supplier_catalog=supplier_catalog)
     await callback.answer()
 
 
@@ -579,17 +615,50 @@ async def arrival_manual_text(message: Message, state: FSMContext, db: Database)
 
 
 @router.message(ArrivalStates.waiting_supplier, F.text)
-async def arrival_supplier(message: Message, state: FSMContext, db: Database) -> None:
+async def arrival_supplier(
+    message: Message,
+    state: FSMContext,
+    db: Database,
+    supplier_catalog: SupplierCatalog | None = None,
+) -> None:
     lang = await get_user_language(db, message.from_user)
     supplier_name = message.text.strip()
 
     if not supplier_name:
-        await message.answer(t("supplier_prompt", lang))
+        await _ask_supplier(reply=message, state=state, lang=lang, supplier_catalog=supplier_catalog)
         return
 
-    await state.update_data(supplier_name=supplier_name)
-    await state.set_state(ArrivalStates.waiting_date)
-    await message.answer(t("date_prompt", lang), reply_markup=date_keyboard("arrival", lang))
+    picked = await resolve_typed_supplier(
+        message=message, state=state, catalog=supplier_catalog, prefix="arrival", lang=lang
+    )
+    if picked is None:
+        return
+    if picked.in_catalog and picked.name != supplier_name:
+        await message.answer(t("supplier_picked", lang, name=picked.name))
+    await _accept_arrival_supplier(reply=message, state=state, lang=lang, fields=picked.as_fields())
+
+
+@router.callback_query(ArrivalStates.waiting_supplier, F.data.startswith("arrival:sup:"))
+async def arrival_supplier_button(
+    callback: CallbackQuery,
+    state: FSMContext,
+    db: Database,
+    supplier_catalog: SupplierCatalog | None = None,
+) -> None:
+    lang = await get_user_language(db, callback.from_user)
+    outcome, picked = await resolve_supplier_callback(callback=callback, state=state, catalog=supplier_catalog)
+    if outcome == "invalid":
+        await callback.answer(t("use_buttons", lang), show_alert=True)
+        return
+
+    if callback.message:
+        await clear_inline_keyboard(callback)
+        if outcome == "retype":
+            await _ask_supplier(reply=callback.message, state=state, lang=lang, supplier_catalog=supplier_catalog)
+        elif picked is not None:
+            await callback.message.answer(t("supplier_picked", lang, name=picked.name))
+            await _accept_arrival_supplier(reply=callback.message, state=state, lang=lang, fields=picked.as_fields())
+    await callback.answer()
 
 
 @router.message(ArrivalStates.waiting_date, F.text)
@@ -716,9 +785,14 @@ async def arrival_manual_text_required(message: Message, state: FSMContext, db: 
 
 
 @router.message(ArrivalStates.waiting_supplier)
-async def arrival_supplier_text_required(message: Message, db: Database) -> None:
+async def arrival_supplier_text_required(
+    message: Message,
+    state: FSMContext,
+    db: Database,
+    supplier_catalog: SupplierCatalog | None = None,
+) -> None:
     lang = await get_user_language(db, message.from_user)
-    await message.answer(t("supplier_prompt", lang))
+    await _ask_supplier(reply=message, state=state, lang=lang, supplier_catalog=supplier_catalog)
 
 
 @router.message(ArrivalStates.waiting_date)
