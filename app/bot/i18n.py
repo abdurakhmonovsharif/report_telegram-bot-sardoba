@@ -202,9 +202,29 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Enter supplier name:",
     },
     "date_prompt": {
-        "uz": "Sanani kiriting (YYYY-MM-DD):",
-        "ru": "Введите дату (YYYY-MM-DD):",
-        "en": "Enter date (YYYY-MM-DD):",
+        "uz": "📅 Sanani tanlang yoki yozing.\nNamuna: 09.12 yoki 09.12.2026",
+        "ru": "📅 Выберите дату или напишите.\nПример: 09.12 или 09.12.2026",
+        "en": "📅 Pick the date or type it.\nExample: 09.12 or 09.12.2026",
+    },
+    "date_today": {"uz": "Bugun", "ru": "Сегодня", "en": "Today"},
+    "date_yesterday": {"uz": "Kecha", "ru": "Вчера", "en": "Yesterday"},
+    "date_day_before": {"uz": "Oldingi kun", "ru": "Позавчера", "en": "Day before"},
+    "date_calendar": {"uz": "📆 Sana tanlash", "ru": "📆 Выбрать дату", "en": "📆 Pick a date"},
+    "date_months": {
+        "uz": "Yanvar,Fevral,Mart,Aprel,May,Iyun,Iyul,Avgust,Sentabr,Oktabr,Noyabr,Dekabr",
+        "ru": "Январь,Февраль,Март,Апрель,Май,Июнь,Июль,Август,Сентябрь,Октябрь,Ноябрь,Декабрь",
+        "en": "January,February,March,April,May,June,July,August,September,October,November,December",
+    },
+    "date_weekdays": {"uz": "Du,Se,Ch,Pa,Ju,Sh,Ya", "ru": "Пн,Вт,Ср,Чт,Пт,Сб,Вс", "en": "Mo,Tu,We,Th,Fr,Sa,Su"},
+    "date_future": {
+        "uz": "Bu sana hali kelmagan. Bugungi yoki o'tgan sanani kiriting.",
+        "ru": "Эта дата ещё не наступила. Укажите сегодняшнюю или прошедшую дату.",
+        "en": "That date is in the future. Enter today or a past date.",
+    },
+    "date_too_old": {
+        "uz": "Sana juda eski ko'rinadi. Masalan, bugun: {today}",
+        "ru": "Дата выглядит слишком старой. Например, сегодня: {today}",
+        "en": "That date looks too old. For example, today is {today}",
     },
     "arrival_comment_prompt": {
         "uz": "Izoh yozing yoki o'tkazib yuboring.",
@@ -217,9 +237,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Skip",
     },
     "date_invalid": {
-        "uz": "Sana noto'g'ri. Format: YYYY-MM-DD",
-        "ru": "Неверный формат даты. Используйте YYYY-MM-DD",
-        "en": "Invalid date format. Use YYYY-MM-DD",
+        "uz": "Sanani tushunmadim.",
+        "ru": "Не удалось понять дату.",
+        "en": "Couldn't read that date.",
     },
     "skip_photos": {
         "uz": "Rasmsiz davom etish",
@@ -290,6 +310,71 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "uz": "Noto'g'ri guruh turi. Ruxsat etilgan qiymatlar: bar, kitchen, supplies, meat, aktrazbora.",
         "ru": "Неверный тип группы. Допустимые значения: bar, kitchen, supplies, meat, aktrazbora.",
         "en": "Unknown group type. Allowed values: bar, kitchen, supplies, meat, aktrazbora.",
+    },
+    "product_search_button": {
+        "uz": "🔎 Mahsulotni qidirish",
+        "ru": "🔎 Найти товар",
+        "en": "🔎 Search product",
+    },
+    "product_search_hint": {
+        "uz": "Nomini yozing yoki «🔎 Mahsulotni qidirish» tugmasini bosib, ro'yxatdan tanlang.",
+        "ru": "Напишите название или нажмите «🔎 Найти товар» и выберите из списка.",
+        "en": "Type the name or tap «🔎 Search product» and pick it from the list.",
+    },
+    "product_not_found_suggest": {
+        "uz": "❗ «{text}» bizda yo'q. Shuni nazarda tutdingizmi?",
+        "ru": "❗ «{text}» у нас нет. Вы имеете в виду:",
+        "en": "❗ We don't have «{text}». Did you mean:",
+    },
+    "product_not_found_no_suggestions": {
+        "uz": "❗ «{text}» ro'yxatda topilmadi. Nomini tekshiring yoki qidiruvdan foydalaning.",
+        "ru": "❗ «{text}» нет в списке товаров. Проверьте название или воспользуйтесь поиском.",
+        "en": "❗ «{text}» is not in the product list. Check the name or use the search.",
+    },
+    "product_retype_button": {
+        "uz": "✏️ Qayta yozish",
+        "ru": "✏️ Ввести заново",
+        "en": "✏️ Type again",
+    },
+    "product_unknown_button": {
+        "uz": "➕ Ro'yxatda yo'q: {text}",
+        "ru": "➕ Нет в списке: {text}",
+        "en": "➕ Not in list: {text}",
+    },
+    "quantity_prompt_unit": {
+        "uz": "Miqdorini kiriting ({unit}). Namuna: {example} yoki {example}*14000",
+        "ru": "Введите количество ({unit}). Пример: {example} или {example}*14000",
+        "en": "Enter quantity ({unit}). Example: {example} or {example}*14000",
+    },
+    "unit_price_prompt_unit": {
+        "uz": "1 {unit} narxini kiriting. Namuna: 140 000",
+        "ru": "Введите цену за 1 {unit}. Пример: 140 000",
+        "en": "Enter the price per 1 {unit}. Example: 140 000",
+    },
+    "quantity_whole_only": {
+        "uz": "Bu mahsulot {unit}da hisoblanadi, butun son kiriting. Namuna: 10",
+        "ru": "Этот товар считается в {unit}, введите целое число. Пример: 10",
+        "en": "This product is counted in {unit}, enter a whole number. Example: 10",
+    },
+    "product_picked_unit": {
+        "uz": "✅ {name} · {unit}",
+        "ru": "✅ {name} · {unit}",
+        "en": "✅ {name} · {unit}",
+    },
+    "product_picked": {
+        "uz": "✅ {name}",
+        "ru": "✅ {name}",
+        "en": "✅ {name}",
+    },
+    "product_search_no_results": {
+        "uz": "Hech narsa topilmadi",
+        "ru": "Ничего не найдено",
+        "en": "Nothing found",
+    },
+    "product_search_start_first": {
+        "uz": "Avval botda Prixod yoki Akt razbora ni boshlang",
+        "ru": "Сначала начните Приход или Акт разбора в боте",
+        "en": "Start an arrival or act razbora in the bot first",
     },
     "setgroup_success": {
         "uz": "\"{warehouse}\" skladi ushbu guruhga biriktirildi.",

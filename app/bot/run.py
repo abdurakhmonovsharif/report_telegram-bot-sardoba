@@ -8,10 +8,11 @@ from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import BotCommand, BotCommandScopeAllGroupChats, BotCommandScopeAllPrivateChats
 
-from app.bot.handlers import act_razbora, arrival, menu, start
+from app.bot.handlers import act_razbora, arrival, menu, product_search, start
 from app.bot.middlewares.error_middleware import ErrorLoggingMiddleware
 from app.config import get_settings
 from app.db.database import Database
+from app.services.product_catalog import ProductCatalog
 from app.services.report_sender import ReportSender
 from app.services.request_service import RequestService
 
@@ -25,6 +26,7 @@ def build_dispatcher() -> Dispatcher:
     dispatcher.include_router(menu.router)
     dispatcher.include_router(arrival.router)
     dispatcher.include_router(act_razbora.router)
+    dispatcher.include_router(product_search.router)
     return dispatcher
 
 
@@ -40,6 +42,8 @@ async def run_bot() -> None:
 
     report_sender = ReportSender(bot=bot, settings=settings, db=db)
     request_service = RequestService(db=db, report_sender=report_sender)
+    catalog = ProductCatalog(store=db)
+    catalog.allow_unknown = settings.product_allow_unknown
     dispatcher = build_dispatcher()
 
     try:
@@ -78,6 +82,7 @@ async def run_bot() -> None:
             db=db,
             settings=settings,
             request_service=request_service,
+            catalog=catalog,
         )
     finally:
         try:

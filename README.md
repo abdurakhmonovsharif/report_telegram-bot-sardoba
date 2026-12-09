@@ -170,6 +170,39 @@ If `frontend/dist` exists, FastAPI serves the admin panel at:
 
 - `http://localhost:8000/panel`
 
+## Product check and live search
+
+The bot checks every product name in `Приход` and `Акт разбора` against the product catalog (iiko nomenclature):
+
+- exact name or a known spelling: accepted, the report shows the catalog name;
+- a typo: «… у нас нет. Вы имеете в виду:» with buttons for the closest products (volume such as 0.5 / 0.7 / 1.5 л is never swapped);
+- `🔎 Найти товар` opens Telegram's live search: the list updates as you type.
+
+Setup:
+
+1. In @BotFather: `/setinline` → choose the bot → placeholder text, e.g. `Название товара…`. Without this the search button does nothing.
+2. Load the catalog. The iiko «Товары» export (saved in the repo as `app/db/seeds/iiko_nomenclature.xlsx`, columns «Код», «Наименование», «Ед. изм.») is read as is:
+
+```bash
+python -m app.tools.import_products app/db/seeds/iiko_nomenclature.xlsx --source iiko --deactivate-missing
+```
+
+Re-run the same command after iiko changes: products are matched by «Код», new ones are added, and with `--deactivate-missing` removed ones are hidden.
+The iiko export has no warehouse column, so its products apply to every warehouse. A file with a «Склад» column limits products to that warehouse.
+
+A warehouse with no products in the catalog is not checked. `PRODUCT_ALLOW_UNKNOWN=false` forbids products outside the list.
+Picking a suggestion remembers the typed spelling (`product_aliases`), so it matches exactly next time.
+
+### Product search and pictures
+
+The «🔎 Mahsulot qidirish» button opens the inline search. Opened empty, it lists every product of the warehouse chosen in the flow (most used first, then A–Z, 50 per page, scroll for more); products without a warehouse come last. Typing searches all warehouses: a bar arrival can still find «помидор», only the order prefers the chosen warehouse. A product's warehouse is its «Склад» value, or one guessed from its name (`app/core/product_icons.py`).
+
+Each product type has a drawn picture: SVG sources in `app/static/product-icons/svg/`, 256px PNGs in `app/static/product-icons/png/`, served at `/static/product-icons/<type>.png`. Telegram downloads thumbnails itself, so they are only shown when the server is reachable from the internet: set `PUBLIC_BASE_URL=https://your-domain` (no trailing slash). Without it the search shows an emoji picture instead. Redraw with:
+
+```bash
+python -m app.tools.render_product_icons --preview product-icons-preview.html
+```
+
 ## Developer notes
 
 - Telegram users are upserted by `telegram_id`, so duplicates are not created on re-entry.

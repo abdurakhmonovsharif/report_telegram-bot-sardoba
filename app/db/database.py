@@ -41,6 +41,11 @@ def _normalize_request_line_items(line_items: list[dict[str, Any]] | None) -> li
         }
         if unit_price:
             item["unit_price"] = unit_price
+        # Catalog link, when the product was picked from the iiko nomenclature.
+        for key in ("product_id", "external_id", "raw_name", "in_catalog", "unit"):
+            value = raw_item.get(key)
+            if value not in (None, ""):
+                item[key] = value
         normalized_items.append(item)
 
     return normalized_items
@@ -1065,3 +1070,169 @@ class Database:
             """
         )
         return row or {}
+
+    # -- product catalog ---------------------------------------------------------
+
+    async def list_active_products(self) -> list[dict[str, Any]]:
+        return await self.fetch(
+            """
+            SELECT
+                p.id,
+                p.name,
+                p.warehouse_slug,
+                p.external_id,
+                p.unit,
+                p.volume,
+                COALESCE(
+                    ARRAY_AGG(a.alias ORDER BY a.id) FILTER (WHERE a.id IS NOT NULL),
+                    ARRAY[]::TEXT[]
+                ) AS aliases
+            FROM products p
+            LEFT JOIN product_aliases a ON a.product_id = p.id
+            WHERE p.is_active
+            GROUP BY p.id
+            ORDER BY p.name
+            """
+        )
+
+    async def list_frequent_line_items(
+        self,
+        warehouse_slug: str,
+        days: int = 120,
+        limit: int = 300,
+    ) -> list[dict[str, Any]]:
+        """How often each product name was used in this warehouse's requests lately."""
+        return await self.fetch(
+            """
+            SELECT
+                li->>'product_name' AS product_name,
+                li->>'product_id' AS product_id,
+                COUNT(*) AS uses
+            FROM requests r
+            JOIN warehouses w ON w.id = r.warehouse_id
+            CROSS JOIN LATERAL jsonb_array_elements(COALESCE(r.line_items, '[]'::jsonb)) li
+            WHERE w.slug = $1
+              AND COALESCE(r.completed_at, r.updated_at) >= NOW() - make_interval(days => $2)
+              AND COALESCE(li->>'product_name', '') <> ''
+            GROUP BY 1, 2
+            ORDER BY uses DESC
+            LIMIT $3
+            """,
+            warehouse_slug,
+            days,
+            limit,
+        )
+
+    async def add_product_alias(self, *, product_id: int, alias: str, source: str) -> None:
+        from app.core.product_text import normalize_product_name
+
+        normalized = normalize_product_name(alias)
+        if not normalized:
+            return
+        await self.execute(
+            """
+            INSERT INTO product_aliases (product_id, alias, normalized_alias, source)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (product_id, normalized_alias) DO NOTHING
+            """,
+            product_id,
+            alias,
+            normalized,
+            source,
+        )
+
+    async def upsert_product(
+        self,
+        *,
+        name: str,
+        warehouse_slug: str | None,
+        external_id: str | None = None,
+        unit: str | None = None,
+        volume: float | None = None,
+        source: str = "manual",
+        aliases: list[str] | None = None,
+    ) -> int:
+        from app.core.product_text import normalize_product_name
+
+        normalized = normalize_product_name(name)
+        async with self._require_pool().acquire() as conn:
+            async with conn.transaction():
+                existing = None
+                if external_id:
+                    existing = await conn.fetchval("SELECT id FROM products WHERE external_id = $1", external_id)
+                if existing is None:
+                    existing = await conn.fetchval(
+                        """
+                        SELECT id FROM products
+                        WHERE COALESCE(warehouse_slug, '') = COALESCE($1, '') AND normalized_name = $2
+                        """,
+                        warehouse_slug,
+                        normalized,
+                    )
+                if existing is None:
+                    product_id = await conn.fetchval(
+                        """
+                        INSERT INTO products (external_id, name, normalized_name, warehouse_slug, unit, volume, source, synced_at)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+                        RETURNING id
+                        """,
+                        external_id,
+                        name,
+                        normalized,
+                        warehouse_slug,
+                        unit,
+                        volume,
+                        source,
+                    )
+                else:
+                    product_id = existing
+                    await conn.execute(
+                        """
+                        UPDATE products
+                        SET external_id = COALESCE($2, external_id),
+                            name = $3,
+                            normalized_name = $4,
+                            warehouse_slug = $5,
+                            unit = COALESCE($6, unit),
+                            volume = COALESCE($7, volume),
+                            source = $8,
+                            is_active = TRUE,
+                            synced_at = NOW(),
+                            updated_at = NOW()
+                        WHERE id = $1
+                        """,
+                        product_id,
+                        external_id,
+                        name,
+                        normalized,
+                        warehouse_slug,
+                        unit,
+                        volume,
+                        source,
+                    )
+                for alias in aliases or []:
+                    alias_normalized = normalize_product_name(alias)
+                    if alias_normalized and alias_normalized != normalized:
+                        await conn.execute(
+                            """
+                            INSERT INTO product_aliases (product_id, alias, normalized_alias, source)
+                            VALUES ($1, $2, $3, $4)
+                            ON CONFLICT (product_id, normalized_alias) DO NOTHING
+                            """,
+                            product_id,
+                            alias,
+                            alias_normalized,
+                            source,
+                        )
+        return int(product_id)
+
+    async def deactivate_products_not_in(self, *, source: str, keep_ids: list[int]) -> int:
+        result = await self.execute(
+            """
+            UPDATE products SET is_active = FALSE, updated_at = NOW()
+            WHERE source = $1 AND is_active AND NOT (id = ANY($2::BIGINT[]))
+            """,
+            source,
+            keep_ids,
+        )
+        return int(result.split()[-1]) if result else 0

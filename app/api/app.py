@@ -139,6 +139,11 @@ def create_api_app(settings: Settings | None = None) -> FastAPI:
     frontend_assets = frontend_dist / "assets"
     frontend_index = frontend_dist / "index.html"
 
+    # Drawn product pictures for the bot's inline search (see app/tools/render_product_icons.py).
+    product_icons = Path(__file__).resolve().parents[1] / "static" / "product-icons" / "png"
+    if product_icons.exists():
+        app.mount("/static/product-icons", StaticFiles(directory=product_icons), name="product-icons")
+
     if frontend_assets.exists():
         app.mount("/panel/assets", StaticFiles(directory=frontend_assets), name="panel-assets")
 

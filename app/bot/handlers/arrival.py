@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from aiogram import F, Router
@@ -9,24 +10,37 @@ from aiogram.types import CallbackQuery, Message
 
 from app.bot.handlers.common import (
     clear_inline_keyboard,
+    remove_inline_keyboard,
     format_numeric_value,
     get_user_language,
     is_valid_numeric_value,
-    parse_iso_date,
+    date_from_callback,
+    read_user_date,
     serialize_telegram_photo,
+    show_date_calendar,
 )
 from app.bot.i18n import t
 from app.bot.keyboards import (
     arrival_items_keyboard,
     arrival_photo_keyboard,
     branch_keyboard,
+    date_keyboard,
     optional_comment_keyboard,
     start_entry_keyboard,
     warehouse_keyboard,
 )
+from app.bot.product_picker import (
+    picked_product_text,
+    product_prompt_keyboard,
+    product_search_keyboard,
+    resolve_product_callback,
+    resolve_typed_product,
+)
 from app.bot.states import ArrivalStates
 from app.config import Settings
+from app.core.units import parse_quantity, quantity_example, unit_label
 from app.db.database import Database
+from app.services.product_catalog import ProductCatalog
 from app.services.request_service import ReportDeliveryError, RequestService
 
 router = Router(name="arrival")
@@ -41,7 +55,16 @@ def _normalize_arrival_field(value: Any) -> str | None:
     return normalized or None
 
 
-def _build_arrival_line_item(*, product_name: Any, quantity: Any, unit_price: Any) -> dict[str, str]:
+CATALOG_FIELDS = ("product_id", "external_id", "raw_name", "in_catalog", "unit")
+
+
+def _build_arrival_line_item(
+    *,
+    product_name: Any,
+    quantity: Any,
+    unit_price: Any,
+    meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     normalized_product = _normalize_arrival_field(product_name)
     normalized_quantity_raw = _normalize_arrival_field(quantity)
     normalized_unit_price_raw = _normalize_arrival_field(unit_price)
@@ -52,11 +75,16 @@ def _build_arrival_line_item(*, product_name: Any, quantity: Any, unit_price: An
     normalized_quantity = format_numeric_value(normalized_quantity_raw)
     normalized_unit_price = format_numeric_value(normalized_unit_price_raw)
 
-    return {
+    item: dict[str, Any] = {
         "product_name": normalized_product,
         "quantity": normalized_quantity,
         "unit_price": normalized_unit_price,
     }
+    for key in CATALOG_FIELDS:
+        value = (meta or {}).get(key)
+        if value not in (None, ""):
+            item[key] = value
+    return item
 
 
 def _get_arrival_line_items(data: dict[str, Any]) -> list[dict[str, str]]:
@@ -70,6 +98,7 @@ def _get_arrival_line_items(data: dict[str, Any]) -> list[dict[str, str]]:
                     product_name=raw_item.get("product_name"),
                     quantity=raw_item.get("quantity"),
                     unit_price=raw_item.get("unit_price"),
+                    meta=raw_item,
                 )
             )
         except ValueError:
@@ -77,15 +106,52 @@ def _get_arrival_line_items(data: dict[str, Any]) -> list[dict[str, str]]:
     return line_items
 
 
-def _format_arrival_line_item(item: dict[str, str]) -> str:
+def _format_arrival_line_item(item: dict[str, str], lang: str = "uz") -> str:
+    unit = item.get("unit")
+    if unit:
+        return f"{item['product_name']}: {item['quantity']} {unit_label(unit, lang)} × {item['unit_price']}"
     return f"{item['product_name']}: {item['quantity']}*{item['unit_price']}"
 
 
-def _format_arrival_items_for_user(items: list[dict[str, str]]) -> str:
+def _format_arrival_items_for_user(items: list[dict[str, str]], lang: str = "uz") -> str:
     return "\n".join(
-        f"{index}. {_format_arrival_line_item(item)}"
+        f"{index}. {_format_arrival_line_item(item, lang)}"
         for index, item in enumerate(items, start=1)
     )
+
+
+def _quantity_prompt(lang: str, unit: str | None) -> str:
+    if unit:
+        return t("quantity_prompt_unit", lang, unit=unit_label(unit, lang), example=quantity_example(unit))
+    return t("quantity_prompt", lang)
+
+
+def _unit_price_prompt(lang: str, unit: str | None) -> str:
+    if unit:
+        return t("unit_price_prompt_unit", lang, unit=unit_label(unit, lang))
+    return t("unit_price_prompt", lang)
+
+
+def _current_unit(data: dict[str, Any]) -> str | None:
+    meta = data.get("current_product_meta") or {}
+    return meta.get("unit") if isinstance(meta, dict) else None
+
+
+# «12.5*14000», «12.5 x 14000», «12 kg × 14 000». A plain space is not a
+# separator: spaces group thousands («140 000»).
+_QUANTITY_PRICE_RE = re.compile(r"^\s*(?P<quantity>[^*×xXхХ]+?)\s*[*×xXхХ]\s*(?P<price>[^*×xXхХ]+?)\s*$")
+
+
+def split_quantity_price(text: str) -> tuple[str, str | None]:
+    """Split «qty*price» into (qty, price); plain «qty» gives (qty, None)."""
+    match = _QUANTITY_PRICE_RE.fullmatch(text or "")
+    if match is None:
+        return (text or "").strip(), None
+    return match.group("quantity"), match.group("price")
+
+
+async def _product_prompt_keyboard(lang: str, catalog: ProductCatalog | None, warehouse_slug: str | None):
+    return await product_prompt_keyboard(lang=lang, catalog=catalog, warehouse_slug=warehouse_slug, prefix="arrival")
 
 
 async def _show_arrival_items_prompt(
@@ -98,11 +164,11 @@ async def _show_arrival_items_prompt(
     items = _get_arrival_line_items(data)
     if not items:
         await state.set_state(ArrivalStates.waiting_product_name)
-        await reply.answer(t("product_name_prompt", lang))
+        await reply.answer(t("product_name_prompt", lang), reply_markup=product_search_keyboard(lang))
         return
 
     await reply.answer(
-        t("arrival_items_prompt", lang, items=_format_arrival_items_for_user(items)),
+        t("arrival_items_prompt", lang, items=_format_arrival_items_for_user(items, lang)),
         reply_markup=arrival_items_keyboard(lang, back_callback="arrival:back:price"),
     )
 
@@ -121,7 +187,7 @@ async def _submit_arrival(
 
     if not line_items:
         await state.set_state(ArrivalStates.waiting_product_name)
-        await reply.answer(t("product_name_prompt", lang))
+        await reply.answer(t("product_name_prompt", lang), reply_markup=product_search_keyboard(lang))
         return
 
     primary_item = line_items[0]
@@ -202,6 +268,7 @@ async def arrival_select_warehouse(
     state: FSMContext,
     db: Database,
     settings: Settings,
+    catalog: ProductCatalog | None = None,
 ) -> None:
     lang = await get_user_language(db, callback.from_user)
     try:
@@ -218,6 +285,8 @@ async def arrival_select_warehouse(
     await state.update_data(
         warehouse_id=warehouse_id,
         warehouse=warehouse["name"],
+        warehouse_slug=warehouse.get("slug"),
+        current_product_meta=None,
         photos=[],
         line_items=[],
         current_product_name=None,
@@ -232,35 +301,100 @@ async def arrival_select_warehouse(
 
     if callback.message:
         await clear_inline_keyboard(callback)
-        await callback.message.answer(t("product_name_prompt", lang))
+        await callback.message.answer(
+            t("product_name_prompt", lang),
+            reply_markup=await _product_prompt_keyboard(lang, catalog, warehouse.get("slug")),
+        )
     await callback.answer()
 
 
+async def _accept_arrival_product(*, reply: Message, state: FSMContext, lang: str, fields: dict[str, Any]) -> None:
+    product_name = fields.pop("product_name")
+    await state.update_data(current_product_name=product_name, current_product_meta=fields or None)
+    await state.set_state(ArrivalStates.waiting_quantity)
+    await reply.answer(_quantity_prompt(lang, fields.get("unit")))
+
+
 @router.message(ArrivalStates.waiting_product_name, F.text)
-async def arrival_product_name(message: Message, state: FSMContext, db: Database) -> None:
+async def arrival_product_name(
+    message: Message,
+    state: FSMContext,
+    db: Database,
+    catalog: ProductCatalog | None = None,
+) -> None:
     lang = await get_user_language(db, message.from_user)
     product_name = message.text.strip()
     if not product_name:
-        await message.answer(t("product_name_prompt", lang))
+        await message.answer(t("product_name_prompt", lang), reply_markup=product_search_keyboard(lang))
         return
-    await state.update_data(current_product_name=product_name)
-    await state.set_state(ArrivalStates.waiting_quantity)
-    await message.answer(t("quantity_prompt", lang))
+
+    data = await state.get_data()
+    picked = await resolve_typed_product(
+        message=message,
+        state=state,
+        catalog=catalog,
+        warehouse_slug=data.get("warehouse_slug"),
+        prefix="arrival",
+        lang=lang,
+    )
+    if picked is None:
+        return
+    if picked.in_catalog and picked.name != product_name:
+        # Typed «pomidor», saved as «помидор»: show which iiko product was taken.
+        await message.answer(picked_product_text(picked.name, picked.unit, lang))
+    await _accept_arrival_product(reply=message, state=state, lang=lang, fields=picked.as_fields())
+
+
+@router.callback_query(ArrivalStates.waiting_product_name, F.data.startswith("arrival:prod:"))
+async def arrival_product_suggestion(
+    callback: CallbackQuery,
+    state: FSMContext,
+    db: Database,
+    catalog: ProductCatalog | None = None,
+) -> None:
+    lang = await get_user_language(db, callback.from_user)
+    outcome, picked = await resolve_product_callback(callback=callback, state=state, catalog=catalog, lang=lang)
+    if outcome == "invalid":
+        await callback.answer(t("use_buttons", lang), show_alert=True)
+        return
+
+    if callback.message:
+        await clear_inline_keyboard(callback)
+        if outcome == "retype":
+            await callback.message.answer(t("product_name_prompt", lang), reply_markup=product_search_keyboard(lang))
+        elif picked is not None:
+            await callback.message.answer(picked_product_text(picked.name, picked.unit, lang))
+            await _accept_arrival_product(reply=callback.message, state=state, lang=lang, fields=picked.as_fields())
+    await callback.answer()
 
 
 @router.message(ArrivalStates.waiting_quantity, F.text)
 async def arrival_quantity(message: Message, state: FSMContext, db: Database) -> None:
     lang = await get_user_language(db, message.from_user)
-    quantity = message.text.strip()
-    if not quantity:
-        await message.answer(t("quantity_prompt", lang))
+    unit = _current_unit(await state.get_data())
+    raw_quantity = message.text.strip()
+    if not raw_quantity:
+        await message.answer(_quantity_prompt(lang, unit))
         return
-    if not is_valid_numeric_value(quantity):
-        await message.answer(t("quantity_numeric_invalid", lang))
+    quantity_part, price_part = split_quantity_price(raw_quantity)
+    quantity, error = parse_quantity(quantity_part, unit)
+    if quantity is None:
+        if error == "whole":
+            await message.answer(t("quantity_whole_only", lang, unit=unit_label(unit, lang)))
+        else:
+            await message.answer(t("quantity_numeric_invalid", lang))
+        return
+    if price_part is not None:
+        # «12.5*14000»: quantity and price in one message.
+        if not is_valid_numeric_value(price_part):
+            await message.answer(t("unit_price_numeric_invalid", lang))
+            return
+        await state.update_data(current_quantity=quantity)
+        await _save_arrival_line_item(message=message, state=state, lang=lang, unit_price=price_part)
         return
     await state.update_data(current_quantity=quantity)
     await state.set_state(ArrivalStates.waiting_unit_price)
-    await message.answer(t("unit_price_prompt", lang))
+    await message.answer(_unit_price_prompt(lang, unit))
 
 
 @router.message(ArrivalStates.waiting_unit_price, F.text)
@@ -268,22 +402,26 @@ async def arrival_unit_price(message: Message, state: FSMContext, db: Database) 
     lang = await get_user_language(db, message.from_user)
     unit_price = message.text.strip()
     if not unit_price:
-        await message.answer(t("unit_price_prompt", lang))
+        await message.answer(_unit_price_prompt(lang, _current_unit(await state.get_data())))
         return
     if not is_valid_numeric_value(unit_price):
         await message.answer(t("unit_price_numeric_invalid", lang))
         return
+    await _save_arrival_line_item(message=message, state=state, lang=lang, unit_price=unit_price)
 
+
+async def _save_arrival_line_item(*, message: Message, state: FSMContext, lang: str, unit_price: str) -> None:
     data = await state.get_data()
     try:
         line_item = _build_arrival_line_item(
             product_name=data.get("current_product_name"),
             quantity=data.get("current_quantity"),
             unit_price=unit_price,
+            meta=data.get("current_product_meta"),
         )
     except ValueError:
         await state.set_state(ArrivalStates.waiting_product_name)
-        await message.answer(t("product_name_prompt", lang))
+        await message.answer(t("product_name_prompt", lang), reply_markup=product_search_keyboard(lang))
         return
 
     line_items = _get_arrival_line_items(data)
@@ -292,6 +430,7 @@ async def arrival_unit_price(message: Message, state: FSMContext, db: Database) 
     await state.update_data(
         line_items=line_items,
         current_product_name=None,
+        current_product_meta=None,
         current_quantity=None,
         current_unit_price=None,
     )
@@ -300,13 +439,22 @@ async def arrival_unit_price(message: Message, state: FSMContext, db: Database) 
 
 
 @router.callback_query(ArrivalStates.confirming_items, F.data == "arrival:add_more")
-async def arrival_add_more_item(callback: CallbackQuery, state: FSMContext, db: Database) -> None:
+async def arrival_add_more_item(
+    callback: CallbackQuery,
+    state: FSMContext,
+    db: Database,
+    catalog: ProductCatalog | None = None,
+) -> None:
     lang = await get_user_language(db, callback.from_user)
     await state.update_data(current_product_name=None, current_quantity=None, current_unit_price=None)
     await state.set_state(ArrivalStates.waiting_product_name)
     if callback.message:
         await clear_inline_keyboard(callback)
-        await callback.message.answer(t("product_name_prompt", lang))
+        data = await state.get_data()
+        await callback.message.answer(
+            t("product_name_prompt", lang),
+            reply_markup=await _product_prompt_keyboard(lang, catalog, data.get("warehouse_slug")),
+        )
     await callback.answer()
 
 
@@ -316,7 +464,7 @@ async def arrival_items_done(callback: CallbackQuery, state: FSMContext, db: Dat
     await state.update_data(photos=[])
     await state.set_state(ArrivalStates.collecting_photos)
     if callback.message:
-        await clear_inline_keyboard(callback)
+        await remove_inline_keyboard(callback)
         await callback.message.answer(
             t("arrival_photo_prompt", lang),
             reply_markup=arrival_photo_keyboard(lang, back_callback="arrival:back:items"),
@@ -334,7 +482,7 @@ async def arrival_back_to_price(callback: CallbackQuery, state: FSMContext, db: 
         await state.set_state(ArrivalStates.waiting_product_name)
         if callback.message:
             await clear_inline_keyboard(callback)
-            await callback.message.answer(t("product_name_prompt", lang))
+            await callback.message.answer(t("product_name_prompt", lang), reply_markup=product_search_keyboard(lang))
         await callback.answer()
         return
 
@@ -342,6 +490,7 @@ async def arrival_back_to_price(callback: CallbackQuery, state: FSMContext, db: 
     await state.update_data(
         line_items=items,
         current_product_name=last_item["product_name"],
+        current_product_meta={key: last_item[key] for key in CATALOG_FIELDS if key in last_item} or None,
         current_quantity=last_item["quantity"],
         current_unit_price=last_item["unit_price"],
     )
@@ -349,7 +498,7 @@ async def arrival_back_to_price(callback: CallbackQuery, state: FSMContext, db: 
 
     if callback.message:
         await clear_inline_keyboard(callback)
-        await callback.message.answer(t("unit_price_prompt", lang))
+        await callback.message.answer(_unit_price_prompt(lang, last_item.get("unit")))
     await callback.answer()
 
 
@@ -440,20 +589,43 @@ async def arrival_supplier(message: Message, state: FSMContext, db: Database) ->
 
     await state.update_data(supplier_name=supplier_name)
     await state.set_state(ArrivalStates.waiting_date)
-    await message.answer(t("date_prompt", lang))
+    await message.answer(t("date_prompt", lang), reply_markup=date_keyboard("arrival", lang))
 
 
 @router.message(ArrivalStates.waiting_date, F.text)
 async def arrival_date(message: Message, state: FSMContext, db: Database) -> None:
     lang = await get_user_language(db, message.from_user)
-    parsed_date = parse_iso_date(message.text)
+    parsed_date, problem = read_user_date(message.text, lang)
     if parsed_date is None:
-        await message.answer(t("date_invalid", lang))
+        await message.answer(problem, reply_markup=date_keyboard("arrival", lang))
         return
+    await _arrival_date_chosen(parsed_date, state, reply=message, lang=lang)
 
+
+@router.callback_query(ArrivalStates.waiting_date, F.data.startswith("arrival:date:"))
+async def arrival_date_button(callback: CallbackQuery, state: FSMContext, db: Database) -> None:
+    lang = await get_user_language(db, callback.from_user)
+    parsed_date, problem = read_user_date(date_from_callback(callback.data), lang)
+    if callback.message:
+        await remove_inline_keyboard(callback)
+        if parsed_date is None:
+            await callback.message.answer(problem, reply_markup=date_keyboard("arrival", lang))
+        else:
+            await callback.message.answer(f"📅 {parsed_date:%d.%m.%Y}")
+            await _arrival_date_chosen(parsed_date, state, reply=callback.message, lang=lang)
+    await callback.answer()
+
+
+@router.callback_query(ArrivalStates.waiting_date, F.data.startswith("arrival:cal:"))
+async def arrival_date_calendar(callback: CallbackQuery, db: Database) -> None:
+    lang = await get_user_language(db, callback.from_user)
+    await show_date_calendar(callback, "arrival", lang)
+
+
+async def _arrival_date_chosen(parsed_date, state: FSMContext, *, reply: Message, lang: str) -> None:
     await state.update_data(request_date=parsed_date)
     await state.set_state(ArrivalStates.waiting_comment)
-    await message.answer(
+    await reply.answer(
         t("arrival_comment_prompt", lang),
         reply_markup=optional_comment_keyboard("arrival", lang, back_callback="arrival:back:date"),
     )
@@ -506,19 +678,19 @@ async def arrival_buttons_only(message: Message, db: Database) -> None:
 @router.message(ArrivalStates.waiting_product_name)
 async def arrival_product_name_required(message: Message, db: Database) -> None:
     lang = await get_user_language(db, message.from_user)
-    await message.answer(t("product_name_prompt", lang))
+    await message.answer(t("product_name_prompt", lang), reply_markup=product_search_keyboard(lang))
 
 
 @router.message(ArrivalStates.waiting_quantity)
-async def arrival_quantity_required(message: Message, db: Database) -> None:
+async def arrival_quantity_required(message: Message, state: FSMContext, db: Database) -> None:
     lang = await get_user_language(db, message.from_user)
-    await message.answer(t("quantity_prompt", lang))
+    await message.answer(_quantity_prompt(lang, _current_unit(await state.get_data())))
 
 
 @router.message(ArrivalStates.waiting_unit_price)
-async def arrival_unit_price_required(message: Message, db: Database) -> None:
+async def arrival_unit_price_required(message: Message, state: FSMContext, db: Database) -> None:
     lang = await get_user_language(db, message.from_user)
-    await message.answer(t("unit_price_prompt", lang))
+    await message.answer(_unit_price_prompt(lang, _current_unit(await state.get_data())))
 
 
 @router.message(ArrivalStates.confirming_items)
@@ -552,7 +724,7 @@ async def arrival_supplier_text_required(message: Message, db: Database) -> None
 @router.message(ArrivalStates.waiting_date)
 async def arrival_date_text_required(message: Message, db: Database) -> None:
     lang = await get_user_language(db, message.from_user)
-    await message.answer(t("date_prompt", lang))
+    await message.answer(t("date_prompt", lang), reply_markup=date_keyboard("arrival", lang))
 
 
 @router.callback_query(ArrivalStates.selecting_warehouse, F.data == "arrival:back:branch")
@@ -587,5 +759,5 @@ async def arrival_back_to_date(callback: CallbackQuery, state: FSMContext, db: D
     await state.set_state(ArrivalStates.waiting_date)
     if callback.message:
         await clear_inline_keyboard(callback)
-        await callback.message.answer(t("date_prompt", lang))
+        await callback.message.answer(t("date_prompt", lang), reply_markup=date_keyboard("arrival", lang))
     await callback.answer()

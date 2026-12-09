@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 from datetime import date
 from types import SimpleNamespace
 
@@ -54,12 +55,16 @@ class FakeMessage:
         self.from_user = from_user
         self.answers: list[dict] = []
         self.deleted = False
+        self.markup_removed = False
 
     async def answer(self, text: str, reply_markup=None) -> None:
         self.answers.append({"text": text, "reply_markup": reply_markup})
 
     async def delete(self) -> None:
         self.deleted = True
+
+    async def edit_reply_markup(self, reply_markup=None) -> None:
+        self.markup_removed = reply_markup is None
 
 
 class FakeCallback:
@@ -461,7 +466,8 @@ class ActRazboraFlowTests(unittest.IsolatedAsyncioTestCase):
         )
         request_service = FakeRequestService()
 
-        await act_razbora_date(message, state, FakeDB(), request_service)
+        with patch("app.core.dates.tashkent_today", return_value=date(2026, 3, 20)):
+            await act_razbora_date(message, state, FakeDB(), request_service)
 
         self.assertEqual(len(request_service.calls), 1)
         request_payload = request_service.calls[0]
@@ -504,7 +510,7 @@ class ActRazboraFlowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_act_razbora_date_rejects_invalid_date(self) -> None:
         user = make_user()
-        message = FakeMessage(text="18/03/2026", from_user=user)
+        message = FakeMessage(text="18/30/2026", from_user=user)
         state = FakeState(
             {
                 "branch": "Geofizika",
@@ -520,7 +526,9 @@ class ActRazboraFlowTests(unittest.IsolatedAsyncioTestCase):
         await act_razbora_date(message, state, FakeDB(), request_service)
 
         self.assertEqual(len(request_service.calls), 0)
-        self.assertEqual(message.answers[0]["text"], t("date_invalid", "uz"))
+        self.assertTrue(message.answers[0]["text"].startswith(t("date_invalid", "uz")))
+        self.assertIn(t("date_prompt", "uz"), message.answers[0]["text"])
+        self.assertIsNotNone(message.answers[0]["reply_markup"])
         self.assertFalse(state.cleared)
 
     async def test_act_razbora_nomenclature_quantity_must_not_exceed_total(self) -> None:
