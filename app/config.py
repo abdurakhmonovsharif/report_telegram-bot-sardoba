@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     telegram_mode: str = Field(default="polling", alias="TELEGRAM_MODE")
     webhook_url: str | None = Field(default=None, alias="WEBHOOK_URL")
     webhook_secret: str | None = Field(default=None, alias="WEBHOOK_SECRET")
+    # Public https address of this server (e.g. https://bot.example.com). When set, the
+    # inline product search shows the drawn product pictures from /static/product-icons/.
+    public_base_url: str | None = Field(default=None, alias="PUBLIC_BASE_URL")
 
     admin_token: str | None = Field(default=None, alias="ADMIN_TOKEN")
     jwt_secret: str = Field(default="change_me", alias="JWT_SECRET")
@@ -35,6 +38,10 @@ class Settings(BaseSettings):
     warehouse_kitchen_chat_id: int | None = Field(default=None, alias="WAREHOUSE_KITCHEN_CHAT_ID")
     warehouse_supplies_chat_id: int | None = Field(default=None, alias="WAREHOUSE_SUPPLIES_CHAT_ID")
     warehouse_meat_chat_id: int | None = Field(default=None, alias="WAREHOUSE_MEAT_CHAT_ID")
+
+    # When a typed product is not in the iiko nomenclature: True lets the user keep it
+    # (the report marks it "⚠️ нет в iiko"), False makes them pick a product from the list.
+    product_allow_unknown: bool = Field(default=True, alias="PRODUCT_ALLOW_UNKNOWN")
 
     routing_map_json: str = Field(
         default="{}",

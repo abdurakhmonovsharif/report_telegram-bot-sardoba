@@ -20,6 +20,8 @@ OPERATION_LABELS = {
     "act_razbora": "Акт разбора",
 }
 
+NOT_IN_CATALOG_MARK = " ⚠️ нет в iiko"
+
 # Warehouses whose reports also go to every per-branch group bound to them.
 BRANCH_GROUP_WAREHOUSE_SLUGS = frozenset({"kitchen"})
 
@@ -302,6 +304,8 @@ class ReportSender:
             }
             if unit_price:
                 line_item["unit_price"] = unit_price
+            if raw_item.get("in_catalog") is False:
+                line_item["not_in_catalog"] = "1"
             line_items.append(line_item)
         return line_items
 
@@ -310,15 +314,17 @@ class ReportSender:
         product_name = escape(str(line_item.get("product_name") or "").strip() or "Нет данных")
         quantity = escape(ReportSender._format_numeric_display(line_item.get("quantity"), fallback="Нет данных"))
         unit_price = escape(ReportSender._format_numeric_display(line_item.get("unit_price")))
+        marker = NOT_IN_CATALOG_MARK if line_item.get("not_in_catalog") else ""
         if unit_price:
-            return f"• {product_name} — {quantity} × {unit_price}"
-        return f"• {product_name} — {quantity}"
+            return f"• {product_name} — {quantity} × {unit_price}{marker}"
+        return f"• {product_name} — {quantity}{marker}"
 
     @staticmethod
     def _format_kg_line_item(line_item: Mapping[str, Any]) -> str:
         product_name = escape(str(line_item.get("product_name") or "").strip() or "Нет данных")
         quantity = escape(ReportSender._format_numeric_display(line_item.get("quantity"), fallback="Нет данных"))
-        return f"• {product_name} — {quantity} kg"
+        marker = NOT_IN_CATALOG_MARK if line_item.get("not_in_catalog") else ""
+        return f"• {product_name} — {quantity} kg{marker}"
 
     @staticmethod
     def _format_operation_header(operation_type: str) -> str:

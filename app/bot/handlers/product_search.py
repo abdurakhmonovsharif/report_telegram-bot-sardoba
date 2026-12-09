@@ -1,0 +1,139 @@
+"""Live product search through Telegram inline mode.
+
+The product prompts carry a "🔎 Найти товар" button that opens
+``@bot <query>`` in the user's input field. As the user types, Telegram sends
+inline queries here and shows the matching products. Picking one sends the
+exact catalog name to the chat, which the normal product step then accepts as
+an exact match.
+
+Opened empty, the search lists every product of the warehouse chosen in the
+flow (its most used products first, then A–Z), 50 per page so the person can
+scroll through all of them. Once something is typed, all warehouses are
+searched: a bar arrival can still find «помидор». The warehouse's own products
+come first.
+
+Inline mode must be switched on for the bot in @BotFather (/setinline).
+"""
+
+from __future__ import annotations
+
+from aiogram import Router
+from aiogram.fsm.context import FSMContext
+from aiogram.types import (
+    InlineQuery,
+    InlineQueryResultArticle,
+    InlineQueryResultsButton,
+    InputTextMessageContent,
+)
+
+from app.bot.handlers.common import get_user_language
+from app.bot.i18n import t
+from app.config import Settings
+from app.core.product_icons import product_icon
+from app.core.units import unit_label
+from app.bot.states import ActRazboraStates, ArrivalStates
+from app.db.database import Database
+from app.services.product_catalog import ProductCatalog
+
+router = Router(name="product_search")
+
+WAREHOUSE_LABELS = {
+    "bar": "Бар",
+    "kitchen": "Кухня",
+    "supplies": "Средства",
+    "meat": "Мясо",
+}
+
+PAGE_SIZE = 50
+
+ARRIVAL_PRODUCT_STATES = {ArrivalStates.waiting_product_name.state}
+ACT_PRODUCT_STATES = {
+    ActRazboraStates.waiting_product_name.state,
+    ActRazboraStates.waiting_nomenclature_name.state,
+}
+
+
+async def _warehouse_scope(state: FSMContext | None) -> tuple[bool, str | None]:
+    """(is the user at a product step, warehouse slug to search in)."""
+    if state is None:
+        return False, None
+    current = await state.get_state()
+    data = await state.get_data()
+    if current in ARRIVAL_PRODUCT_STATES:
+        return True, data.get("warehouse_slug")
+    if current in ACT_PRODUCT_STATES:
+        return True, "meat"
+    return False, None
+
+
+@router.inline_query()
+async def product_inline_search(
+    inline_query: InlineQuery,
+    db: Database,
+    catalog: ProductCatalog | None = None,
+    state: FSMContext | None = None,
+    settings: Settings | None = None,
+) -> None:
+    lang = await get_user_language(db, inline_query.from_user)
+    at_product_step, warehouse_slug = await _warehouse_scope(state)
+
+    if catalog is None or not at_product_step:
+        await inline_query.answer(
+            [],
+            cache_time=1,
+            is_personal=True,
+            button=InlineQueryResultsButton(text=t("product_search_start_first", lang), start_parameter="start"),
+        )
+        return
+
+    await catalog.refresh()
+    query = (inline_query.query or "").strip()
+    if query:
+        # Typed: every warehouse, the chosen warehouse's products first.
+        products = catalog.search(query, warehouse_slug)
+    else:
+        # Nothing typed yet: the whole warehouse, most used products first, then A–Z.
+        products = catalog.browse(warehouse_slug)
+        frequent = await catalog.frequent(warehouse_slug, limit=len(products) or 1) if warehouse_slug else []
+        seen = {product.id for product in frequent}
+        products = frequent + [product for product in products if product.id not in seen]
+
+    raw_offset = str(getattr(inline_query, "offset", "") or "")
+    offset = int(raw_offset) if raw_offset.isdigit() else 0
+    page = products[offset : offset + PAGE_SIZE]
+    next_offset = str(offset + PAGE_SIZE) if offset + PAGE_SIZE < len(products) else ""
+    public_base_url = getattr(settings, "public_base_url", None)
+    thumbnail_size = 256 if public_base_url else 72
+
+    results = []
+    for product in page:
+        icon = product_icon(product.name, product.unit)
+        results.append(
+            InlineQueryResultArticle(
+                id=str(product.id),
+                title=f"{icon.emoji} {product.name}",
+                thumbnail_url=icon.picture_url(public_base_url),
+                thumbnail_width=thumbnail_size,
+                thumbnail_height=thumbnail_size,
+                description=" · ".join(
+                    part
+                    for part in (unit_label(product.unit, lang), WAREHOUSE_LABELS.get(catalog.home(product) or "", ""))
+                    if part
+                ),
+                input_message_content=InputTextMessageContent(message_text=product.name),
+            )
+        )
+    if offset:
+        # A later page of the same list: no "nothing found" row at the end.
+        await inline_query.answer(results, cache_time=1, is_personal=True, next_offset=next_offset)
+        return
+    if not results:
+        results = [
+            InlineQueryResultArticle(
+                id="none",
+                title=t("product_search_no_results", lang),
+                description=inline_query.query or "",
+                input_message_content=InputTextMessageContent(message_text=inline_query.query or "-"),
+            )
+        ]
+    await inline_query.answer(results, cache_time=1, is_personal=True, next_offset=next_offset)

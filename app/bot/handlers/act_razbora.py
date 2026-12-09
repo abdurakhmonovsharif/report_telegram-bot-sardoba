@@ -11,18 +11,30 @@ from app.bot.handlers.common import (
     clear_inline_keyboard,
     format_numeric_value,
     get_user_language,
-    is_valid_numeric_value,
-    parse_iso_date,
+    date_from_callback,
+    read_user_date,
+    remove_inline_keyboard,
+    show_date_calendar,
 )
 from app.bot.i18n import t
 from app.bot.keyboards import (
     act_razbora_items_keyboard,
     branch_keyboard,
+    date_keyboard,
     start_entry_keyboard,
+)
+from app.bot.product_picker import (
+    picked_product_text,
+    product_prompt_keyboard,
+    product_search_keyboard,
+    resolve_product_callback,
+    resolve_typed_product,
 )
 from app.bot.states import ActRazboraStates
 from app.config import Settings
+from app.core.units import parse_quantity
 from app.db.database import Database
+from app.services.product_catalog import ProductCatalog
 from app.services.request_service import ReportDeliveryError, RequestService
 
 router = Router(name="act_razbora")
@@ -30,6 +42,9 @@ router.message.filter(F.chat.type == ChatType.PRIVATE)
 router.callback_query.filter(F.message.chat.type == ChatType.PRIVATE)
 
 ACT_RAZBORA_WAREHOUSE_PLACEHOLDER = "Без склада"
+# Act razbora products (carcasses and cuts) live in the meat nomenclature.
+ACT_RAZBORA_CATALOG_SLUG = "meat"
+CATALOG_FIELDS = ("product_id", "external_id", "raw_name", "in_catalog", "unit")
 
 
 def _normalize_field(value) -> str | None:
@@ -43,16 +58,21 @@ def _numeric_decimal(value: str) -> Decimal:
     return Decimal(value.replace(" ", ""))
 
 
-def _build_nomenclature_item(*, product_name, quantity) -> dict[str, str]:
+def _build_nomenclature_item(*, product_name, quantity, meta: dict | None = None) -> dict:
     normalized_product = _normalize_field(product_name)
     normalized_quantity_raw = _normalize_field(quantity)
     if not normalized_product or not normalized_quantity_raw:
         raise ValueError("Act razbora nomenclature item requires name and quantity")
     normalized_quantity = format_numeric_value(normalized_quantity_raw)
-    return {
+    item = {
         "product_name": normalized_product,
         "quantity": normalized_quantity,
     }
+    for key in CATALOG_FIELDS:
+        value = (meta or {}).get(key)
+        if value not in (None, ""):
+            item[key] = value
+    return item
 
 
 def _get_nomenclature_items(data: dict) -> list[dict[str, str]]:
@@ -65,6 +85,7 @@ def _get_nomenclature_items(data: dict) -> list[dict[str, str]]:
                 _build_nomenclature_item(
                     product_name=raw_item.get("product_name"),
                     quantity=raw_item.get("quantity"),
+                    meta=raw_item,
                 )
             )
         except ValueError:
@@ -127,7 +148,7 @@ async def _submit_act_razbora(
 
     if not product_name:
         await state.set_state(ActRazboraStates.waiting_product_name)
-        await reply.answer(t("act_razbora_product_prompt", lang))
+        await reply.answer(t("act_razbora_product_prompt", lang), reply_markup=product_search_keyboard(lang))
         return
     if not quantity:
         await state.set_state(ActRazboraStates.waiting_total_quantity)
@@ -198,20 +219,63 @@ async def act_razbora_select_branch(
 
     if callback.message:
         await clear_inline_keyboard(callback)
-        await callback.message.answer(t("act_razbora_product_prompt", lang))
+        await callback.message.answer(t("act_razbora_product_prompt", lang), reply_markup=product_search_keyboard(lang))
     await callback.answer()
 
 
+async def _accept_main_product(*, reply: Message, state: FSMContext, lang: str, name: str) -> None:
+    await state.update_data(product_name=name)
+    await state.set_state(ActRazboraStates.waiting_total_quantity)
+    await reply.answer(t("act_razbora_total_quantity_prompt", lang))
+
+
 @router.message(ActRazboraStates.waiting_product_name, F.text)
-async def act_razbora_product_name(message: Message, state: FSMContext, db: Database) -> None:
+async def act_razbora_product_name(
+    message: Message,
+    state: FSMContext,
+    db: Database,
+    catalog: ProductCatalog | None = None,
+) -> None:
     lang = await get_user_language(db, message.from_user)
     product_name = message.text.strip()
     if not product_name:
-        await message.answer(t("act_razbora_product_prompt", lang))
+        await message.answer(t("act_razbora_product_prompt", lang), reply_markup=product_search_keyboard(lang))
         return
-    await state.update_data(product_name=product_name)
-    await state.set_state(ActRazboraStates.waiting_total_quantity)
-    await message.answer(t("act_razbora_total_quantity_prompt", lang))
+    picked = await resolve_typed_product(
+        message=message,
+        state=state,
+        catalog=catalog,
+        warehouse_slug=ACT_RAZBORA_CATALOG_SLUG,
+        prefix="act_razbora:main",
+        lang=lang,
+    )
+    if picked is None:
+        return
+    await _accept_main_product(reply=message, state=state, lang=lang, name=picked.name)
+
+
+@router.callback_query(ActRazboraStates.waiting_product_name, F.data.startswith("act_razbora:main:prod:"))
+async def act_razbora_product_suggestion(
+    callback: CallbackQuery,
+    state: FSMContext,
+    db: Database,
+    catalog: ProductCatalog | None = None,
+) -> None:
+    lang = await get_user_language(db, callback.from_user)
+    outcome, picked = await resolve_product_callback(callback=callback, state=state, catalog=catalog, lang=lang)
+    if outcome == "invalid":
+        await callback.answer(t("use_buttons", lang), show_alert=True)
+        return
+    if callback.message:
+        await clear_inline_keyboard(callback)
+        if outcome == "retype":
+            await callback.message.answer(
+                t("act_razbora_product_prompt", lang), reply_markup=product_search_keyboard(lang)
+            )
+        elif picked is not None:
+            await callback.message.answer(picked_product_text(picked.name, picked.unit, lang))
+            await _accept_main_product(reply=callback.message, state=state, lang=lang, name=picked.name)
+    await callback.answer()
 
 
 @router.message(ActRazboraStates.waiting_total_quantity, F.text)
@@ -221,7 +285,8 @@ async def act_razbora_total_quantity(message: Message, state: FSMContext, db: Da
     if not quantity:
         await message.answer(t("act_razbora_total_quantity_prompt", lang))
         return
-    if not is_valid_numeric_value(quantity):
+    quantity, _error = parse_quantity(quantity, "кг")
+    if quantity is None:
         await message.answer(t("quantity_numeric_invalid", lang))
         return
 
@@ -231,26 +296,83 @@ async def act_razbora_total_quantity(message: Message, state: FSMContext, db: Da
 
 
 @router.callback_query(ActRazboraStates.confirming_items, F.data == "act_razbora:add_more")
-async def act_razbora_add_nomenclature(callback: CallbackQuery, state: FSMContext, db: Database) -> None:
+async def act_razbora_add_nomenclature(
+    callback: CallbackQuery,
+    state: FSMContext,
+    db: Database,
+    catalog: ProductCatalog | None = None,
+) -> None:
     lang = await get_user_language(db, callback.from_user)
     await state.update_data(current_nomenclature_name=None, current_nomenclature_quantity=None)
     await state.set_state(ActRazboraStates.waiting_nomenclature_name)
     if callback.message:
         await clear_inline_keyboard(callback)
-        await callback.message.answer(t("act_razbora_nomenclature_name_prompt", lang))
+        await callback.message.answer(
+            t("act_razbora_nomenclature_name_prompt", lang),
+            reply_markup=await product_prompt_keyboard(
+                lang=lang,
+                catalog=catalog,
+                warehouse_slug=ACT_RAZBORA_CATALOG_SLUG,
+                prefix="act_razbora:nom",
+            ),
+        )
     await callback.answer()
 
 
+async def _accept_nomenclature(*, reply: Message, state: FSMContext, lang: str, fields: dict) -> None:
+    name = fields.pop("product_name")
+    await state.update_data(current_nomenclature_name=name, current_nomenclature_meta=fields or None)
+    await state.set_state(ActRazboraStates.waiting_nomenclature_quantity)
+    await reply.answer(t("act_razbora_nomenclature_quantity_prompt", lang))
+
+
 @router.message(ActRazboraStates.waiting_nomenclature_name, F.text)
-async def act_razbora_nomenclature_name(message: Message, state: FSMContext, db: Database) -> None:
+async def act_razbora_nomenclature_name(
+    message: Message,
+    state: FSMContext,
+    db: Database,
+    catalog: ProductCatalog | None = None,
+) -> None:
     lang = await get_user_language(db, message.from_user)
     nomenclature_name = message.text.strip()
     if not nomenclature_name:
-        await message.answer(t("act_razbora_nomenclature_name_prompt", lang))
+        await message.answer(t("act_razbora_nomenclature_name_prompt", lang), reply_markup=product_search_keyboard(lang))
         return
-    await state.update_data(current_nomenclature_name=nomenclature_name)
-    await state.set_state(ActRazboraStates.waiting_nomenclature_quantity)
-    await message.answer(t("act_razbora_nomenclature_quantity_prompt", lang))
+    picked = await resolve_typed_product(
+        message=message,
+        state=state,
+        catalog=catalog,
+        warehouse_slug=ACT_RAZBORA_CATALOG_SLUG,
+        prefix="act_razbora:nom",
+        lang=lang,
+    )
+    if picked is None:
+        return
+    await _accept_nomenclature(reply=message, state=state, lang=lang, fields=picked.as_fields())
+
+
+@router.callback_query(ActRazboraStates.waiting_nomenclature_name, F.data.startswith("act_razbora:nom:prod:"))
+async def act_razbora_nomenclature_suggestion(
+    callback: CallbackQuery,
+    state: FSMContext,
+    db: Database,
+    catalog: ProductCatalog | None = None,
+) -> None:
+    lang = await get_user_language(db, callback.from_user)
+    outcome, picked = await resolve_product_callback(callback=callback, state=state, catalog=catalog, lang=lang)
+    if outcome == "invalid":
+        await callback.answer(t("use_buttons", lang), show_alert=True)
+        return
+    if callback.message:
+        await clear_inline_keyboard(callback)
+        if outcome == "retype":
+            await callback.message.answer(
+                t("act_razbora_nomenclature_name_prompt", lang), reply_markup=product_search_keyboard(lang)
+            )
+        elif picked is not None:
+            await callback.message.answer(picked_product_text(picked.name, picked.unit, lang))
+            await _accept_nomenclature(reply=callback.message, state=state, lang=lang, fields=picked.as_fields())
+    await callback.answer()
 
 
 @router.message(ActRazboraStates.waiting_nomenclature_quantity, F.text)
@@ -260,7 +382,8 @@ async def act_razbora_nomenclature_quantity(message: Message, state: FSMContext,
     if not quantity:
         await message.answer(t("act_razbora_nomenclature_quantity_prompt", lang))
         return
-    if not is_valid_numeric_value(quantity):
+    quantity, _error = parse_quantity(quantity, "кг")
+    if quantity is None:
         await message.answer(t("quantity_numeric_invalid", lang))
         return
 
@@ -269,10 +392,11 @@ async def act_razbora_nomenclature_quantity(message: Message, state: FSMContext,
         line_item = _build_nomenclature_item(
             product_name=data.get("current_nomenclature_name"),
             quantity=quantity,
+            meta=data.get("current_nomenclature_meta"),
         )
     except ValueError:
         await state.set_state(ActRazboraStates.waiting_nomenclature_name)
-        await message.answer(t("act_razbora_nomenclature_name_prompt", lang))
+        await message.answer(t("act_razbora_nomenclature_name_prompt", lang), reply_markup=product_search_keyboard(lang))
         return
 
     line_items = _get_nomenclature_items(data)
@@ -286,6 +410,7 @@ async def act_razbora_nomenclature_quantity(message: Message, state: FSMContext,
     await state.update_data(
         line_items=line_items,
         current_nomenclature_name=None,
+        current_nomenclature_meta=None,
         current_nomenclature_quantity=None,
     )
     await state.set_state(ActRazboraStates.confirming_items)
@@ -306,14 +431,14 @@ async def act_razbora_finalize(
     if not product_name:
         await state.set_state(ActRazboraStates.waiting_product_name)
         if callback.message:
-            await clear_inline_keyboard(callback)
-            await callback.message.answer(t("act_razbora_product_prompt", lang))
+            await remove_inline_keyboard(callback)
+            await callback.message.answer(t("act_razbora_product_prompt", lang), reply_markup=product_search_keyboard(lang))
         await callback.answer()
         return
     if not quantity:
         await state.set_state(ActRazboraStates.waiting_total_quantity)
         if callback.message:
-            await clear_inline_keyboard(callback)
+            await remove_inline_keyboard(callback)
             await callback.message.answer(t("act_razbora_total_quantity_prompt", lang))
         await callback.answer()
         return
@@ -321,13 +446,13 @@ async def act_razbora_finalize(
     if not data.get("request_date"):
         await state.set_state(ActRazboraStates.waiting_date)
         if callback.message:
-            await clear_inline_keyboard(callback)
-            await callback.message.answer(t("date_prompt", lang))
+            await remove_inline_keyboard(callback)
+            await callback.message.answer(t("date_prompt", lang), reply_markup=date_keyboard("act_razbora", lang))
         await callback.answer()
         return
 
     if callback.message:
-        await clear_inline_keyboard(callback)
+        await remove_inline_keyboard(callback)
         await _submit_act_razbora(
             state=state,
             db=db,
@@ -346,9 +471,9 @@ async def act_razbora_date(
     request_service: RequestService,
 ) -> None:
     lang = await get_user_language(db, message.from_user)
-    parsed_date = parse_iso_date(message.text)
+    parsed_date, problem = read_user_date(message.text, lang)
     if parsed_date is None:
-        await message.answer(t("date_invalid", lang))
+        await message.answer(problem, reply_markup=date_keyboard("act_razbora", lang))
         return
 
     await state.update_data(request_date=parsed_date)
@@ -359,6 +484,38 @@ async def act_razbora_date(
         from_user=message.from_user,
         reply=message,
     )
+
+
+@router.callback_query(ActRazboraStates.waiting_date, F.data.startswith("act_razbora:cal:"))
+async def act_razbora_date_calendar(callback: CallbackQuery, db: Database) -> None:
+    lang = await get_user_language(db, callback.from_user)
+    await show_date_calendar(callback, "act_razbora", lang)
+
+
+@router.callback_query(ActRazboraStates.waiting_date, F.data.startswith("act_razbora:date:"))
+async def act_razbora_date_button(
+    callback: CallbackQuery,
+    state: FSMContext,
+    db: Database,
+    request_service: RequestService,
+) -> None:
+    lang = await get_user_language(db, callback.from_user)
+    parsed_date, problem = read_user_date(date_from_callback(callback.data), lang)
+    if callback.message:
+        await remove_inline_keyboard(callback)
+        if parsed_date is None:
+            await callback.message.answer(problem, reply_markup=date_keyboard("act_razbora", lang))
+        else:
+            await callback.message.answer(f"📅 {parsed_date:%d.%m.%Y}")
+            await state.update_data(request_date=parsed_date)
+            await _submit_act_razbora(
+                state=state,
+                db=db,
+                request_service=request_service,
+                from_user=callback.from_user,
+                reply=callback.message,
+            )
+    await callback.answer()
 
 
 @router.callback_query(ActRazboraStates.confirming_items, F.data == "act_razbora:back:nomenclature_quantity")
@@ -383,6 +540,7 @@ async def act_razbora_back_to_nomenclature_quantity(
     await state.update_data(
         line_items=items,
         current_nomenclature_name=last_item["product_name"],
+        current_nomenclature_meta={key: last_item[key] for key in CATALOG_FIELDS if key in last_item} or None,
         current_nomenclature_quantity=last_item["quantity"],
     )
     await state.set_state(ActRazboraStates.waiting_nomenclature_quantity)
@@ -401,7 +559,7 @@ async def act_razbora_buttons_only(message: Message, db: Database) -> None:
 @router.message(ActRazboraStates.waiting_product_name)
 async def act_razbora_product_name_only(message: Message, db: Database) -> None:
     lang = await get_user_language(db, message.from_user)
-    await message.answer(t("act_razbora_product_prompt", lang))
+    await message.answer(t("act_razbora_product_prompt", lang), reply_markup=product_search_keyboard(lang))
 
 
 @router.message(ActRazboraStates.waiting_total_quantity)
@@ -413,7 +571,7 @@ async def act_razbora_total_quantity_only(message: Message, db: Database) -> Non
 @router.message(ActRazboraStates.waiting_nomenclature_name)
 async def act_razbora_nomenclature_name_only(message: Message, db: Database) -> None:
     lang = await get_user_language(db, message.from_user)
-    await message.answer(t("act_razbora_nomenclature_name_prompt", lang))
+    await message.answer(t("act_razbora_nomenclature_name_prompt", lang), reply_markup=product_search_keyboard(lang))
 
 
 @router.message(ActRazboraStates.waiting_nomenclature_quantity)
@@ -425,7 +583,7 @@ async def act_razbora_nomenclature_quantity_only(message: Message, db: Database)
 @router.message(ActRazboraStates.waiting_date)
 async def act_razbora_date_text_required(message: Message, db: Database) -> None:
     lang = await get_user_language(db, message.from_user)
-    await message.answer(t("date_prompt", lang))
+    await message.answer(t("date_prompt", lang), reply_markup=date_keyboard("act_razbora", lang))
 
 
 @router.message(ActRazboraStates.confirming_items)
