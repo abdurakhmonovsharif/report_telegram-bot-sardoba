@@ -143,7 +143,7 @@ class ArrivalProductStepTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(state.current_state)
         self.assertEqual(message.answers[0]["text"], t("product_not_found_suggest", "uz", text="Помидо"))
         buttons = [row[0] for row in message.answers[0]["reply_markup"].inline_keyboard]
-        self.assertEqual(buttons[0].text, "🥬 Помидор")
+        self.assertEqual(buttons[0].text, "Помидор")
         self.assertEqual(buttons[0].callback_data, "arrival:prod:pick:2")
         self.assertEqual(state.data[PENDING_RAW_KEY], "Помидо")
 
@@ -212,7 +212,7 @@ class ActRazboraProductStepTests(unittest.IsolatedAsyncioTestCase):
         await act_razbora_nomenclature_name(message, state, FakeDB(), catalog=catalog)
 
         first = message.answers[0]["reply_markup"].inline_keyboard[0][0]
-        self.assertEqual(first.text, "🥩 Куфталик")
+        self.assertEqual(first.text, "Куфталик")
         self.assertEqual(first.callback_data, "act_razbora:nom:prod:pick:21")
 
         callback = FakeCallback(data=first.callback_data, from_user=user, message=FakeMessage(from_user=user))
@@ -402,14 +402,26 @@ class FrequentProductTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(results[0].id, "2")
         self.assertIn("Кухня", results[0].description)
 
+    async def test_inline_results_are_plain_names_by_default(self) -> None:
+        results, _ = await self._inline(make_catalog(), "kitchen", text="помидор")
+        self.assertEqual(results[0].title, "Помидор")
+        self.assertIsNone(results[0].thumbnail_url)
+        self.assertEqual(results[0].input_message_content.message_text, "Помидор")
+        self.assertTrue(results[0].description)
+
     async def test_inline_thumbnail_uses_drawn_picture_with_public_url(self) -> None:
         from types import SimpleNamespace
 
+        from app.bot import picker_style
+
+        picker_style.configure(True)
+        self.addCleanup(picker_style.configure, False)
         settings = SimpleNamespace(public_base_url="https://bot.example.com/")
         results, _ = await self._inline(make_catalog(), "kitchen", text="помидор", settings=settings)
         self.assertEqual(results[0].thumbnail_url, "https://bot.example.com/static/product-icons/tomato.png")
         results, _ = await self._inline(make_catalog(), "kitchen", text="помидор")
         self.assertIn("twemoji", results[0].thumbnail_url)
+        self.assertEqual(results[0].title, "🥬 Помидор")
 
     async def test_arrival_prompt_offers_frequent_buttons_and_pick_works_without_typed_text(self) -> None:
         from app.bot.handlers.arrival import arrival_add_more_item

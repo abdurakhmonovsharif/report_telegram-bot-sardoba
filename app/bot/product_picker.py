@@ -19,6 +19,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot.i18n import t
 from app.core.product_icons import product_icon
+from app.bot.picker_style import with_icon
 from app.core.product_text import clean_display_name
 from app.core.units import unit_label
 from app.services.product_catalog import Product, ProductCatalog
@@ -56,7 +57,7 @@ def _shorten(text: str, limit: int = MAX_BUTTON_TEXT) -> str:
 
 
 def _product_label(product: Product, lang: str) -> str:
-    label = f"{product_icon(product.name, product.unit).emoji} {product.name}"
+    label = with_icon(product_icon(product.name, product.unit).emoji, product.name)
     if product.unit:
         label = f"{label} · {unit_label(product.unit, lang)}"
     return _shorten(label)

@@ -192,6 +192,7 @@ The iiko export has no warehouse column, so its products apply to every warehous
 
 A warehouse with no products in the catalog is not checked. `PRODUCT_ALLOW_UNKNOWN=false` forbids products outside the list.
 Picking a suggestion remembers the typed spelling (`product_aliases`), so it matches exactly next time.
+Pickers show plain names (no emoji, no thumbnail picture). `PICKER_SHOW_ICONS=true` turns the icons back on.
 
 ### Product search and pictures
 

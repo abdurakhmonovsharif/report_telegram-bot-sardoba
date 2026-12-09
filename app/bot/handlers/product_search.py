@@ -31,6 +31,7 @@ from aiogram.types import (
 
 from app.bot.handlers.common import get_user_language
 from app.bot.i18n import t
+from app.bot.picker_style import SUPPLIER_EMOJI, show_icons, with_icon
 from app.config import Settings
 from app.core.product_icons import product_icon
 from app.core.units import unit_label
@@ -118,13 +119,21 @@ async def product_inline_search(
     results = []
     for product in page:
         icon = product_icon(product.name, product.unit)
+        # No picture unless icons are switched on (PICKER_SHOW_ICONS).
+        thumbnail = (
+            {
+                "thumbnail_url": icon.picture_url(public_base_url),
+                "thumbnail_width": thumbnail_size,
+                "thumbnail_height": thumbnail_size,
+            }
+            if show_icons()
+            else {}
+        )
         results.append(
             InlineQueryResultArticle(
                 id=str(product.id),
-                title=f"{icon.emoji} {product.name}",
-                thumbnail_url=icon.picture_url(public_base_url),
-                thumbnail_width=thumbnail_size,
-                thumbnail_height=thumbnail_size,
+                title=with_icon(icon.emoji, product.name),
+                **thumbnail,
                 description=" · ".join(
                     part
                     for part in (unit_label(product.unit, lang), WAREHOUSE_LABELS.get(catalog.home(product) or "", ""))
@@ -170,7 +179,7 @@ async def _supplier_inline_search(
     results = [
         InlineQueryResultArticle(
             id=f"sup{supplier.id}",
-            title=f"🚚 {supplier.name}",
+            title=with_icon(SUPPLIER_EMOJI, supplier.name),
             description=f"Код: {supplier.code}" if supplier.code else None,
             input_message_content=InputTextMessageContent(message_text=supplier.name),
         )

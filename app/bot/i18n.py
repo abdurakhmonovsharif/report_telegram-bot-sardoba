@@ -227,9 +227,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "➕ Not in the list: {text}",
     },
     "supplier_picked": {
-        "uz": "🚚 {name}",
-        "ru": "🚚 {name}",
-        "en": "🚚 {name}",
+        "uz": "✅ {name}",
+        "ru": "✅ {name}",
+        "en": "✅ {name}",
     },
     "date_prompt": {
         "uz": "📅 Sanani tanlang yoki yozing.\nNamuna: 09.12 yoki 09.12.2026",

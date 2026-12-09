@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     # (the report marks it "⚠️ нет в iiko"), False makes them pick a product from the list.
     product_allow_unknown: bool = Field(default=True, alias="PRODUCT_ALLOW_UNKNOWN")
     supplier_allow_unknown: bool = Field(default=True, alias="SUPPLIER_ALLOW_UNKNOWN")
+    # Product/supplier pickers: false = plain names only (no emoji, no thumbnail picture).
+    picker_show_icons: bool = Field(default=False, alias="PICKER_SHOW_ICONS")
 
     routing_map_json: str = Field(
         default="{}",
