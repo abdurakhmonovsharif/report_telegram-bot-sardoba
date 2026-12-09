@@ -12,6 +12,9 @@ scroll through all of them. Once something is typed, all warehouses are
 searched: a bar arrival can still find «помидор». The warehouse's own products
 come first.
 
+At the arrival's supplier step the same search lists suppliers instead
+(the warehouse's most used first, then A–Z); picking one sends its exact name.
+
 Inline mode must be switched on for the bot in @BotFather (/setinline).
 """
 
@@ -34,6 +37,7 @@ from app.core.units import unit_label
 from app.bot.states import ActRazboraStates, ArrivalStates
 from app.db.database import Database
 from app.services.product_catalog import ProductCatalog
+from app.services.supplier_catalog import SupplierCatalog
 
 router = Router(name="product_search")
 
@@ -47,6 +51,7 @@ WAREHOUSE_LABELS = {
 PAGE_SIZE = 50
 
 ARRIVAL_PRODUCT_STATES = {ArrivalStates.waiting_product_name.state}
+SUPPLIER_STATES = {ArrivalStates.waiting_supplier.state}
 ACT_PRODUCT_STATES = {
     ActRazboraStates.waiting_product_name.state,
     ActRazboraStates.waiting_nomenclature_name.state,
@@ -73,8 +78,13 @@ async def product_inline_search(
     catalog: ProductCatalog | None = None,
     state: FSMContext | None = None,
     settings: Settings | None = None,
+    supplier_catalog: SupplierCatalog | None = None,
 ) -> None:
     lang = await get_user_language(db, inline_query.from_user)
+    if state is not None and supplier_catalog is not None and await state.get_state() in SUPPLIER_STATES:
+        data = await state.get_data()
+        await _supplier_inline_search(inline_query, supplier_catalog, data.get("warehouse_slug"), lang)
+        return
     at_product_step, warehouse_slug = await _warehouse_scope(state)
 
     if catalog is None or not at_product_step:
@@ -128,6 +138,45 @@ async def product_inline_search(
         await inline_query.answer(results, cache_time=1, is_personal=True, next_offset=next_offset)
         return
     if not results:
+        results = [
+            InlineQueryResultArticle(
+                id="none",
+                title=t("product_search_no_results", lang),
+                description=inline_query.query or "",
+                input_message_content=InputTextMessageContent(message_text=inline_query.query or "-"),
+            )
+        ]
+    await inline_query.answer(results, cache_time=1, is_personal=True, next_offset=next_offset)
+
+
+def _page(items: list, inline_query: InlineQuery) -> tuple[list, int, str]:
+    raw_offset = str(getattr(inline_query, "offset", "") or "")
+    offset = int(raw_offset) if raw_offset.isdigit() else 0
+    page = items[offset : offset + PAGE_SIZE]
+    next_offset = str(offset + PAGE_SIZE) if offset + PAGE_SIZE < len(items) else ""
+    return page, offset, next_offset
+
+
+async def _supplier_inline_search(
+    inline_query: InlineQuery,
+    catalog: SupplierCatalog,
+    warehouse_slug: str | None,
+    lang: str,
+) -> None:
+    await catalog.refresh()
+    query = (inline_query.query or "").strip()
+    suppliers = catalog.search(query) if query else await catalog.all_by_use(warehouse_slug)
+    page, offset, next_offset = _page(suppliers, inline_query)
+    results = [
+        InlineQueryResultArticle(
+            id=f"sup{supplier.id}",
+            title=f"🚚 {supplier.name}",
+            description=f"Код: {supplier.code}" if supplier.code else None,
+            input_message_content=InputTextMessageContent(message_text=supplier.name),
+        )
+        for supplier in page
+    ]
+    if not results and not offset:
         results = [
             InlineQueryResultArticle(
                 id="none",

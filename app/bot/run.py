@@ -13,6 +13,7 @@ from app.bot.middlewares.error_middleware import ErrorLoggingMiddleware
 from app.config import get_settings
 from app.db.database import Database
 from app.services.product_catalog import ProductCatalog
+from app.services.supplier_catalog import SupplierCatalog
 from app.services.report_sender import ReportSender
 from app.services.request_service import RequestService
 
@@ -44,6 +45,7 @@ async def run_bot() -> None:
     request_service = RequestService(db=db, report_sender=report_sender)
     catalog = ProductCatalog(store=db)
     catalog.allow_unknown = settings.product_allow_unknown
+    supplier_catalog = SupplierCatalog(store=db, allow_unknown=settings.supplier_allow_unknown)
     dispatcher = build_dispatcher()
 
     try:
@@ -83,6 +85,7 @@ async def run_bot() -> None:
             settings=settings,
             request_service=request_service,
             catalog=catalog,
+            supplier_catalog=supplier_catalog,
         )
     finally:
         try:

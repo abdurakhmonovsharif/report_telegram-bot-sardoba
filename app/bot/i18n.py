@@ -201,6 +201,36 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "ru": "Введите поставщика:",
         "en": "Enter supplier name:",
     },
+    "supplier_prompt_catalog": {
+        "uz": "Yetkazib beruvchini tanlang yoki nomini yozing:",
+        "ru": "Выберите поставщика или напишите его название:",
+        "en": "Choose a supplier or type its name:",
+    },
+    "supplier_search_button": {
+        "uz": "🔎 Yetkazib beruvchini qidirish",
+        "ru": "🔎 Найти поставщика",
+        "en": "🔎 Find supplier",
+    },
+    "supplier_not_found_suggest": {
+        "uz": "❗ «{text}» yetkazib beruvchilar ro'yxatida yo'q. Shuni nazarda tutdingizmi?",
+        "ru": "❗ Поставщика «{text}» нет в списке. Вы имеете в виду:",
+        "en": "❗ «{text}» is not in the supplier list. Did you mean:",
+    },
+    "supplier_not_found_no_suggestions": {
+        "uz": "❗ «{text}» yetkazib beruvchilar ro'yxatida yo'q. Qidiruv orqali toping yoki qayta yozing.",
+        "ru": "❗ Поставщика «{text}» нет в списке. Найдите его через поиск или напишите заново.",
+        "en": "❗ «{text}» is not in the supplier list. Find it with the search or type it again.",
+    },
+    "supplier_unknown_button": {
+        "uz": "➕ Ro'yxatda yo'q: {text}",
+        "ru": "➕ Нет в списке: {text}",
+        "en": "➕ Not in the list: {text}",
+    },
+    "supplier_picked": {
+        "uz": "🚚 {name}",
+        "ru": "🚚 {name}",
+        "en": "🚚 {name}",
+    },
     "date_prompt": {
         "uz": "📅 Sanani tanlang yoki yozing.\nNamuna: 09.12 yoki 09.12.2026",
         "ru": "📅 Выберите дату или напишите.\nПример: 09.12 или 09.12.2026",

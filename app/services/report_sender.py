@@ -215,7 +215,10 @@ class ReportSender:
         ]
 
         if request_record.get("supplier_name"):
-            lines.append(self._format_detail_line("🚚", "Поставщик", request_record["supplier_name"]))
+            supplier = str(request_record["supplier_name"])
+            if request_record.get("supplier_in_catalog") is False:
+                supplier += NOT_IN_CATALOG_MARK
+            lines.append(self._format_detail_line("🚚", "Поставщик", supplier))
 
         lines.append("")
 

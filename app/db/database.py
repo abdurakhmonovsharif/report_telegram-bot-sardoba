@@ -756,6 +756,9 @@ class Database:
         source_warehouse: str | None = None,
         source_warehouse_id: int | None = None,
         supplier_name: str | None = None,
+        supplier_id: int | None = None,
+        supplier_code: str | None = None,
+        supplier_in_catalog: bool | None = None,
         request_date: Any | None = None,
         comment: str | None = None,
         category: str | None = None,
@@ -865,12 +868,19 @@ class Database:
                 updated_request = await connection.fetchrow(
                     """
                     UPDATE requests
-                    SET code = $2, updated_at = NOW()
+                    SET code = $2,
+                        supplier_id = $3,
+                        supplier_code = $4,
+                        supplier_in_catalog = $5,
+                        updated_at = NOW()
                     WHERE id = $1
                     RETURNING *
                     """,
                     request_id,
                     request_code,
+                    supplier_id,
+                    supplier_code,
+                    supplier_in_catalog,
                 )
                 if updated_request is None:
                     raise RuntimeError("Failed to finalize request code")
@@ -1136,6 +1146,70 @@ class Database:
             ON CONFLICT (product_id, normalized_alias) DO NOTHING
             """,
             product_id,
+            alias,
+            normalized,
+            source,
+        )
+
+    # -- supplier catalog --------------------------------------------------------
+
+    async def list_active_suppliers(self) -> list[dict[str, Any]]:
+        return await self.fetch(
+            """
+            SELECT
+                s.id,
+                s.name,
+                s.external_code AS code,
+                COALESCE(
+                    ARRAY_AGG(a.alias ORDER BY a.id) FILTER (WHERE a.id IS NOT NULL),
+                    ARRAY[]::TEXT[]
+                ) AS aliases
+            FROM suppliers s
+            LEFT JOIN supplier_aliases a ON a.supplier_id = s.id
+            WHERE s.is_active
+            GROUP BY s.id
+            ORDER BY s.name
+            """
+        )
+
+    async def list_frequent_suppliers(
+        self,
+        warehouse_slug: str,
+        days: int = 180,
+        limit: int = 300,
+    ) -> list[dict[str, Any]]:
+        """How often each supplier was used in this warehouse's arrivals lately."""
+        return await self.fetch(
+            """
+            SELECT r.supplier_id, r.supplier_name, COUNT(*) AS uses
+            FROM requests r
+            JOIN warehouses w ON w.id = r.warehouse_id
+            WHERE w.slug = $1
+              AND r.operation_type = 'arrival'
+              AND COALESCE(r.completed_at, r.updated_at) >= NOW() - make_interval(days => $2)
+              AND (r.supplier_id IS NOT NULL OR COALESCE(r.supplier_name, '') <> '')
+            GROUP BY 1, 2
+            ORDER BY uses DESC
+            LIMIT $3
+            """,
+            warehouse_slug,
+            days,
+            limit,
+        )
+
+    async def add_supplier_alias(self, *, supplier_id: int, alias: str, source: str) -> None:
+        from app.services.supplier_catalog import normalize_supplier_name
+
+        normalized = normalize_supplier_name(alias)
+        if not normalized:
+            return
+        await self.execute(
+            """
+            INSERT INTO supplier_aliases (supplier_id, alias, normalized_alias, source)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (supplier_id, normalized_alias) DO NOTHING
+            """,
+            supplier_id,
             alias,
             normalized,
             source,
