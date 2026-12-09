@@ -315,6 +315,28 @@ class SupplierInlineSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(results[0].id, "sup3")
         self.assertEqual(results[0].input_message_content.message_text, "Kapital")
         self.assertEqual(results[0].description, "Код: 264")
+        self.assertEqual(results[0].title, "Kapital")
+        self.assertIsNone(results[0].thumbnail_url)
+
+    async def test_supplier_icons_come_back_with_setting(self) -> None:
+        from app.bot import picker_style
+        from app.bot.supplier_picker import supplier_search_keyboard
+
+        catalog, _ = make_catalog()
+        supplier = (await self._inline(catalog, "kapit"))[0]
+        self.assertFalse(supplier.title.startswith("🚚"))
+
+        picker_style.configure(True)
+        self.addCleanup(picker_style.configure, False)
+        results = await self._inline(catalog, "kapit")
+        self.assertEqual(results[0].title, "🚚 Kapital")
+        self.assertEqual(results[0].input_message_content.message_text, "Kapital")
+        markup = supplier_search_keyboard("ru", prefix="arrival", frequent=[catalog.get(3)])
+        self.assertEqual(markup.inline_keyboard[0][0].text, "🚚 Kapital")
+
+        picker_style.configure(False)
+        markup = supplier_search_keyboard("ru", prefix="arrival", frequent=[catalog.get(3)])
+        self.assertEqual(markup.inline_keyboard[0][0].text, "Kapital")
 
 
 class ReportMarkTests(unittest.TestCase):

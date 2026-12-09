@@ -22,6 +22,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot.i18n import t
+from app.bot.picker_style import SUPPLIER_EMOJI, with_icon
 from app.bot.product_picker import _shorten
 from app.core.product_text import clean_display_name
 from app.services.supplier_catalog import Supplier, SupplierCatalog
@@ -47,7 +48,7 @@ class PickedSupplier:
 
 
 def _supplier_label(supplier: Supplier) -> str:
-    return _shorten(f"🚚 {supplier.name}")
+    return _shorten(with_icon(SUPPLIER_EMOJI, supplier.name))
 
 
 def _from_supplier(supplier: Supplier) -> PickedSupplier:

@@ -10,6 +10,7 @@ from aiogram.types import BotCommand, BotCommandScopeAllGroupChats, BotCommandSc
 
 from app.bot.handlers import act_razbora, arrival, menu, product_search, start
 from app.bot.middlewares.error_middleware import ErrorLoggingMiddleware
+from app.bot import picker_style
 from app.config import get_settings
 from app.db.database import Database
 from app.services.product_catalog import ProductCatalog
@@ -33,6 +34,7 @@ def build_dispatcher() -> Dispatcher:
 
 async def run_bot() -> None:
     settings = get_settings()
+    picker_style.configure(settings.picker_show_icons)
     db = Database(settings)
     await db.connect()
 
