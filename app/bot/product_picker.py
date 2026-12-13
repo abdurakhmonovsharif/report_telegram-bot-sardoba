@@ -6,6 +6,10 @@ A product name can come in three ways:
 * typed by hand and matching a product or a remembered alias exactly;
 * typed by hand with a typo or an unknown word: the bot answers
   "«…» у нас нет. Вы имеете в виду:" with buttons for the closest products.
+
+Only catalog products can be chosen. New products are added in the admin
+panel (or by the iiko import), never from the bot: there is no "not in the
+list" button, and with an empty catalog the bot asks to contact the admin.
 """
 
 from __future__ import annotations
@@ -110,7 +114,6 @@ def product_suggestions_keyboard(
     products: list[Product],
     raw_text: str,
     lang: str,
-    allow_unknown: bool,
 ) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     for index, product in enumerate(products):
@@ -121,11 +124,6 @@ def product_suggestions_keyboard(
         )
     builder.button(text=t("product_search_button", lang), switch_inline_query_current_chat=raw_text[:64])
     builder.button(text=t("product_retype_button", lang), callback_data=f"{prefix}:prod:retype")
-    if allow_unknown:
-        builder.button(
-            text=_shorten(t("product_unknown_button", lang, text=raw_text), 60),
-            callback_data=f"{prefix}:prod:unknown",
-        )
     builder.adjust(1)
     return builder.as_markup()
 
@@ -152,13 +150,14 @@ async def resolve_typed_product(
 ) -> PickedProduct | None:
     """Check a typed name. Returns the product to use, or None after asking the user."""
     raw_text = clean_display_name(message.text or "")
-    if catalog is None:
-        return PickedProduct(name=raw_text)
-
-    await catalog.refresh()
-    result = catalog.match(raw_text, warehouse_slug)
-    if not result.catalog_active:
-        return PickedProduct(name=raw_text)
+    result = None
+    if catalog is not None:
+        await catalog.refresh()
+        result = catalog.match(raw_text, warehouse_slug)
+    if result is None or not result.catalog_active:
+        # No product list loaded: nothing can be chosen, and a typed name is never kept.
+        await message.answer(t("product_catalog_unavailable", lang))
+        return None
     if result.exact is not None:
         # Forget an older typo, so a later button press is not saved as its alias.
         await state.update_data(**{PENDING_RAW_KEY: None})
@@ -173,7 +172,6 @@ async def resolve_typed_product(
             products=result.suggestions,
             raw_text=raw_text,
             lang=lang,
-            allow_unknown=getattr(catalog, "allow_unknown", True),
         ),
     )
     return None
@@ -197,12 +195,6 @@ async def resolve_product_callback(
     if action == "retype":
         await state.update_data(**{PENDING_RAW_KEY: None})
         return "retype", None
-
-    if action == "unknown":
-        if not raw_text or (catalog is not None and not getattr(catalog, "allow_unknown", True)):
-            return "invalid", None
-        await state.update_data(**{PENDING_RAW_KEY: None})
-        return "picked", PickedProduct(name=raw_text, raw_name=raw_text, in_catalog=False)
 
     if action.startswith("pick:") and catalog is not None:
         try:

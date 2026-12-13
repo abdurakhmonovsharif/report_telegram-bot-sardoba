@@ -190,7 +190,8 @@ python -m app.tools.import_products app/db/seeds/iiko_nomenclature.xlsx --source
 Re-run the same command after iiko changes: products are matched by «Код», new ones are added, and with `--deactivate-missing` removed ones are hidden.
 The iiko export has no warehouse column, so its products apply to every warehouse. A file with a «Склад» column limits products to that warehouse.
 
-A warehouse with no products in the catalog is not checked. `PRODUCT_ALLOW_UNKNOWN=false` forbids products outside the list.
+Products and suppliers come only from the catalog: the bot has no «not in the list» option, so a name outside the list cannot be sent. New products and suppliers are added in the admin panel or by the import. With an empty catalog the bot does not take typed names and asks to contact the administrator, so load both lists before people use the bot.
+Older operations saved with a name outside the list keep their «⚠️ нет в iiko» mark in reports.
 Picking a suggestion remembers the typed spelling (`product_aliases`), so it matches exactly next time.
 Pickers show plain names (no emoji, no thumbnail picture). `PICKER_SHOW_ICONS=true` turns the icons back on.
 

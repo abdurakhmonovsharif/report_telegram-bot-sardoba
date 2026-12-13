@@ -55,9 +55,9 @@ class FakeSupplierStore:
         self.aliases.append((supplier_id, alias, source))
 
 
-def make_catalog(rows=None, *, frequent_rows=None, allow_unknown=True):
+def make_catalog(rows=None, *, frequent_rows=None):
     store = FakeSupplierStore(rows, frequent_rows)
-    return SupplierCatalog(store=store, allow_unknown=allow_unknown), store
+    return SupplierCatalog(store=store), store
 
 
 def button_rows(markup):
@@ -164,28 +164,44 @@ class ArrivalSupplierStepTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[0][0].callback_data, "arrival:sup:pick:2")
         self.assertIsNotNone(rows[-1][0].switch_inline_query_current_chat)
 
-    async def test_empty_catalog_keeps_old_prompt_and_free_text(self) -> None:
+    async def test_empty_catalog_asks_to_contact_admin_and_takes_no_name(self) -> None:
         catalog, _ = make_catalog(rows=[])
         user = make_user()
         message = FakeMessage(from_user=user)
         callback = FakeCallback(data="arrival:photos_done", from_user=user, message=message)
         await arrival_photos_done(callback, FakeState({"photos": ["p1"]}), FakeDB(), supplier_catalog=catalog)
-        self.assertEqual(message.answers[-1]["text"], t("supplier_prompt", "uz"))
+        self.assertEqual(message.answers[-1]["text"], t("supplier_catalog_unavailable", "uz"))
         self.assertIsNone(message.answers[-1]["reply_markup"])
 
         state = supplier_state()
         typed = FakeMessage("Бобо ака", from_user=user)
         await arrival_supplier(typed, state, FakeDB(), supplier_catalog=catalog)
-        self.assertEqual(state.current_state, ArrivalStates.waiting_date)
-        self.assertEqual(state.data["supplier_name"], "Бобо ака")
-        self.assertIsNone(state.data["supplier_id"])
-        self.assertIsNone(state.data["supplier_in_catalog"])
+        self.assertEqual(state.current_state, ArrivalStates.waiting_supplier)
+        self.assertNotIn("supplier_name", state.data)
+        self.assertEqual(typed.answers[-1]["text"], t("supplier_catalog_unavailable", "uz"))
 
-    async def test_no_catalog_at_all_keeps_old_behaviour(self) -> None:
+    async def test_no_catalog_at_all_takes_no_name(self) -> None:
         state = supplier_state()
-        await arrival_supplier(FakeMessage("Бобо", from_user=make_user()), state, FakeDB())
-        self.assertEqual(state.current_state, ArrivalStates.waiting_date)
-        self.assertEqual(state.data["supplier_name"], "Бобо")
+        typed = FakeMessage("Бобо", from_user=make_user())
+        await arrival_supplier(typed, state, FakeDB())
+        self.assertEqual(state.current_state, ArrivalStates.waiting_supplier)
+        self.assertNotIn("supplier_name", state.data)
+        self.assertEqual(typed.answers[-1]["text"], t("supplier_catalog_unavailable", "uz"))
+
+    async def test_list_that_fails_to_load_still_offers_the_search(self) -> None:
+        catalog, store = make_catalog()
+
+        async def broken():
+            raise RuntimeError("db down")
+
+        store.list_active_suppliers = broken
+        user = make_user()
+        message = FakeMessage(from_user=user)
+        callback = FakeCallback(data="arrival:photos_done", from_user=user, message=message)
+        await arrival_photos_done(callback, FakeState({"photos": ["p1"]}), FakeDB(), supplier_catalog=catalog)
+        self.assertEqual(message.answers[-1]["text"], t("supplier_prompt_catalog", "uz"))
+        rows = button_rows(message.answers[-1]["reply_markup"])
+        self.assertIsNotNone(rows[-1][0].switch_inline_query_current_chat)
 
     async def test_exact_name_goes_to_date(self) -> None:
         catalog, _ = make_catalog()
@@ -212,7 +228,7 @@ class ArrivalSupplierStepTests(unittest.IsolatedAsyncioTestCase):
         values = callback_values(message.answers[-1]["reply_markup"])
         self.assertEqual(values[0], "arrival:sup:pick:3")
         self.assertIn("arrival:sup:retype", values)
-        self.assertIn("arrival:sup:unknown", values)
+        self.assertNotIn("arrival:sup:unknown", values)
 
         reply = FakeMessage(from_user=user)
         callback = FakeCallback(data="arrival:sup:pick:3", from_user=user, message=reply)
@@ -223,31 +239,21 @@ class ArrivalSupplierStepTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(store.aliases, [(3, "Kapitl", "bot_pick")])
         self.assertEqual(reply.answers[-1]["text"], t("date_prompt", "ru"))
 
-    async def test_unknown_supplier_allowed(self) -> None:
+    async def test_unknown_supplier_cannot_be_kept(self) -> None:
         catalog, _ = make_catalog()
-        state = supplier_state()
-        user = make_user()
-        await arrival_supplier(FakeMessage("Бобо ака", from_user=user), state, FakeDB(), supplier_catalog=catalog)
-        reply = FakeMessage(from_user=user)
-        callback = FakeCallback(data="arrival:sup:unknown", from_user=user, message=reply)
-        await arrival_supplier_button(callback, state, FakeDB(), supplier_catalog=catalog)
-        self.assertEqual(state.current_state, ArrivalStates.waiting_date)
-        self.assertEqual(state.data["supplier_name"], "Бобо ака")
-        self.assertIsNone(state.data["supplier_id"])
-        self.assertIs(state.data["supplier_in_catalog"], False)
-
-    async def test_unknown_supplier_forbidden(self) -> None:
-        catalog, _ = make_catalog(allow_unknown=False)
         state = supplier_state()
         user = make_user()
         message = FakeMessage("Бобо ака", from_user=user)
         await arrival_supplier(message, state, FakeDB(), supplier_catalog=catalog)
+        self.assertEqual(state.current_state, ArrivalStates.waiting_supplier)
         self.assertNotIn("arrival:sup:unknown", callback_values(message.answers[-1]["reply_markup"]))
 
+        # A «➕ Нет в списке» button left in the chat history from before must not save anything.
         callback = FakeCallback(data="arrival:sup:unknown", from_user=user, message=FakeMessage(from_user=user))
         await arrival_supplier_button(callback, state, FakeDB(), supplier_catalog=catalog)
         self.assertEqual(state.current_state, ArrivalStates.waiting_supplier)
         self.assertTrue(callback.answers[-1]["show_alert"])
+        self.assertNotIn("supplier_name", state.data)
 
     async def test_retype_asks_again(self) -> None:
         catalog, _ = make_catalog()

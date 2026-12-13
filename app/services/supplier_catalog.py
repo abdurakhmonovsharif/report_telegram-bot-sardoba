@@ -67,11 +67,8 @@ class SupplierCatalog:
         self,
         store: SupplierStore | None = None,
         suppliers: Iterable[Supplier] | None = None,
-        *,
-        allow_unknown: bool = True,
     ) -> None:
         self._store = store
-        self.allow_unknown = allow_unknown
         self._loaded_at = 0.0
         self._version = catalog_events.version(catalog_events.SUPPLIERS)
         self._suppliers: dict[int, Supplier] = {}
