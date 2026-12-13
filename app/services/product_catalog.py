@@ -85,11 +85,8 @@ class ProductCatalog:
         self,
         store: ProductStore | None = None,
         products: Iterable[Product] | None = None,
-        *,
-        allow_unknown: bool = True,
     ) -> None:
         self._store = store
-        self.allow_unknown = allow_unknown
         self._loaded_at = 0.0
         self._version = catalog_events.version(catalog_events.PRODUCTS)
         self._products: dict[int, Product] = {}

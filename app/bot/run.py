@@ -46,8 +46,7 @@ async def run_bot() -> None:
     report_sender = ReportSender(bot=bot, settings=settings, db=db)
     request_service = RequestService(db=db, report_sender=report_sender)
     catalog = ProductCatalog(store=db)
-    catalog.allow_unknown = settings.product_allow_unknown
-    supplier_catalog = SupplierCatalog(store=db, allow_unknown=settings.supplier_allow_unknown)
+    supplier_catalog = SupplierCatalog(store=db)
     dispatcher = build_dispatcher()
 
     try:

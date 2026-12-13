@@ -2,18 +2,18 @@ from __future__ import annotations
 
 import unittest
 
-from app.bot.handlers.act_razbora import act_razbora_nomenclature_name, act_razbora_nomenclature_suggestion
-from app.bot.handlers.arrival import (
-    arrival_product_name,
-    arrival_product_suggestion,
-    arrival_unit_price,
+from app.bot.handlers.act_razbora import (
+    act_razbora_nomenclature_name,
+    act_razbora_nomenclature_suggestion,
+    act_razbora_product_name,
 )
+from app.bot.handlers.arrival import arrival_product_name, arrival_product_suggestion
 from app.bot.i18n import t
 from app.bot.product_picker import PENDING_RAW_KEY
 from app.bot.states import ActRazboraStates, ArrivalStates
 from app.core.product_text import extract_volume, normalize_product_name
 from app.services.product_catalog import Product, ProductCatalog
-from app.services.report_sender import ReportSender
+from app.services.report_sender import NOT_IN_CATALOG_MARK, ReportSender
 from tests.test_arrival import FakeCallback, FakeDB, FakeMessage, FakeState, make_user
 
 
@@ -156,33 +156,34 @@ class ArrivalProductStepTests(unittest.IsolatedAsyncioTestCase):
         # The typo is remembered and matches exactly next time.
         self.assertEqual(catalog.match("Помидо", "kitchen").exact.id, 2)
 
-    async def test_unknown_product_is_kept_and_marked(self) -> None:
+    async def test_unknown_name_offers_no_not_in_list_button(self) -> None:
+        state = FakeState({"warehouse_slug": "kitchen"})
+        message = FakeMessage(text="Taxi puli", from_user=make_user())
+
+        await arrival_product_name(message, state, FakeDB(language="ru"), catalog=make_catalog())
+
+        self.assertNotIn("current_product_name", state.data)
+        markup = message.answers[-1]["reply_markup"]
+        callbacks = [button.callback_data for row in markup.inline_keyboard for button in row if button.callback_data]
+        self.assertEqual(callbacks, ["arrival:prod:retype"])
+        self.assertNotIn("➕", " ".join(button.text for row in markup.inline_keyboard for button in row))
+
+    async def test_old_not_in_list_button_is_refused(self) -> None:
+        # A «➕ Нет в списке» button left in the chat history from before must not save anything.
         user = make_user()
         state = FakeState({"warehouse_slug": "kitchen", PENDING_RAW_KEY: "Taxi puli"})
         callback = FakeCallback(data="arrival:prod:unknown", from_user=user, message=FakeMessage(from_user=user))
 
         await arrival_product_suggestion(callback, state, FakeDB(), catalog=make_catalog())
 
-        self.assertEqual(state.data["current_product_name"], "Taxi puli")
-        self.assertIs(state.data["current_product_meta"]["in_catalog"], False)
-
-        price_message = FakeMessage(text="30 000", from_user=user)
-        state.data["current_quantity"] = "1"
-        await arrival_unit_price(price_message, state, FakeDB())
-        self.assertIs(state.data["line_items"][0]["in_catalog"], False)
-
-        line = ReportSender._format_line_item(ReportSender._extract_line_items(state.data)[0])
-        self.assertIn("нет в iiko", line)
-
-    async def test_unknown_is_refused_when_not_allowed(self) -> None:
-        user = make_user()
-        state = FakeState({"warehouse_slug": "kitchen", PENDING_RAW_KEY: "Taxi puli"})
-        callback = FakeCallback(data="arrival:prod:unknown", from_user=user, message=FakeMessage(from_user=user))
-
-        await arrival_product_suggestion(callback, state, FakeDB(), catalog=make_catalog(allow_unknown=False))
-
         self.assertTrue(callback.answers[0]["show_alert"])
         self.assertNotIn("current_product_name", state.data)
+
+    def test_old_records_outside_the_list_are_still_marked(self) -> None:
+        items = ReportSender._extract_line_items(
+            {"line_items": [{"product_name": "Taxi puli", "quantity": "1", "unit_price": "30000", "in_catalog": False}]}
+        )
+        self.assertIn(NOT_IN_CATALOG_MARK, ReportSender._format_line_item(items[0]))
 
     async def test_retype_asks_for_the_name_again(self) -> None:
         user = make_user()
@@ -195,14 +196,34 @@ class ArrivalProductStepTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reply.answers[0]["text"], t("product_name_prompt", "uz"))
         self.assertIsNone(state.data[PENDING_RAW_KEY])
 
-    async def test_without_catalog_the_typed_name_is_kept(self) -> None:
-        state = FakeState({"warehouse_slug": "kitchen"})
-        message = FakeMessage(text="ширбоз", from_user=make_user())
-        await arrival_product_name(message, state, FakeDB())
-        self.assertEqual(state.data["current_product_name"], "ширбоз")
+    async def test_without_a_product_list_nothing_is_accepted(self) -> None:
+        for catalog in (None, ProductCatalog(products=[])):
+            state = FakeState({"warehouse_slug": "kitchen"})
+            message = FakeMessage(text="ширбоз", from_user=make_user())
+            await arrival_product_name(message, state, FakeDB(language="ru"), catalog=catalog)
+            self.assertNotIn("current_product_name", state.data)
+            self.assertIsNone(state.current_state)
+            self.assertEqual(message.answers[-1]["text"], t("product_catalog_unavailable", "ru"))
 
 
 class ActRazboraProductStepTests(unittest.IsolatedAsyncioTestCase):
+    async def test_main_product_without_a_product_list_is_refused(self) -> None:
+        state = FakeState({})
+        message = FakeMessage(text="Qo'y go'shti", from_user=make_user())
+        await act_razbora_product_name(message, state, FakeDB(), catalog=ProductCatalog(products=[]))
+        self.assertNotIn("product_name", state.data)
+        self.assertEqual(message.answers[-1]["text"], t("product_catalog_unavailable", "uz"))
+
+    async def test_old_not_in_list_button_is_refused_for_nomenclature(self) -> None:
+        user = make_user()
+        state = FakeState({"quantity": "50", "line_items": [], PENDING_RAW_KEY: "Taxi puli"})
+        callback = FakeCallback(data="act_razbora:nom:prod:unknown", from_user=user, message=FakeMessage(from_user=user))
+
+        await act_razbora_nomenclature_suggestion(callback, state, FakeDB(), catalog=make_catalog())
+
+        self.assertTrue(callback.answers[0]["show_alert"])
+        self.assertNotIn("current_nomenclature_name", state.data)
+
     async def test_nomenclature_typo_suggests_meat_products(self) -> None:
         user = make_user()
         catalog = make_catalog()

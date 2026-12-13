@@ -6,10 +6,11 @@ A supplier can be:
 * picked in the live inline search (the bot receives the exact supplier name);
 * typed by hand and matching a supplier name, remembered alias or code exactly;
 * typed with a typo: the bot answers «Поставщика «…» нет в списке. Вы имеете в виду:»
-  with the closest suppliers, a search button, «type again» and, when allowed,
-  «not in the list».
+  with the closest suppliers, a search button and «type again».
 
-With no suppliers in the database the typed name is kept as before.
+Only suppliers from the list can be chosen. New suppliers are added in the admin
+panel, never from the bot: there is no "not in the list" button, and with no
+suppliers in the database the bot asks to contact the admin.
 """
 
 from __future__ import annotations
@@ -77,15 +78,16 @@ async def supplier_prompt(
     warehouse_slug: str | None,
     prefix: str,
 ) -> tuple[str, InlineKeyboardMarkup | None]:
-    """Prompt text and keyboard for the supplier step (the old plain prompt with no list)."""
+    """Prompt text and keyboard for the supplier step (no keyboard when there is no list)."""
     if catalog is None:
-        return t("supplier_prompt", lang), None
+        return t("supplier_catalog_unavailable", lang), None
     try:
         await catalog.refresh()
     except Exception:
-        return t("supplier_prompt", lang), None
+        # The list could not be loaded just now: still offer the search, a typed name is checked again.
+        return t("supplier_prompt_catalog", lang), supplier_search_keyboard(lang, prefix=prefix)
     if not catalog.has_suppliers():
-        return t("supplier_prompt", lang), None
+        return t("supplier_catalog_unavailable", lang), None
     try:
         frequent = await catalog.frequent(warehouse_slug)
     except Exception:
@@ -99,7 +101,6 @@ def supplier_suggestions_keyboard(
     suppliers: list[Supplier],
     raw_text: str,
     lang: str,
-    allow_unknown: bool,
 ) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     for index, supplier in enumerate(suppliers):
@@ -110,11 +111,6 @@ def supplier_suggestions_keyboard(
         )
     builder.button(text=t("supplier_search_button", lang), switch_inline_query_current_chat=raw_text[:64])
     builder.button(text=t("product_retype_button", lang), callback_data=f"{prefix}{CALLBACK_PART}retype")
-    if allow_unknown:
-        builder.button(
-            text=_shorten(t("supplier_unknown_button", lang, text=raw_text), 60),
-            callback_data=f"{prefix}{CALLBACK_PART}unknown",
-        )
     builder.adjust(1)
     return builder.as_markup()
 
@@ -129,13 +125,14 @@ async def resolve_typed_supplier(
 ) -> PickedSupplier | None:
     """Check a typed supplier. Returns the supplier to use, or None after asking the user."""
     raw_text = clean_display_name(message.text or "")
-    if catalog is None:
-        return PickedSupplier(name=raw_text)
-
-    await catalog.refresh()
-    result = catalog.match(raw_text)
-    if not result.catalog_active:
-        return PickedSupplier(name=raw_text)
+    result = None
+    if catalog is not None:
+        await catalog.refresh()
+        result = catalog.match(raw_text)
+    if result is None or not result.catalog_active:
+        # No supplier list loaded: nothing can be chosen, and a typed name is never kept.
+        await message.answer(t("supplier_catalog_unavailable", lang))
+        return None
     if result.exact is not None:
         await state.update_data(**{PENDING_SUPPLIER_KEY: None})
         return _from_supplier(result.exact)
@@ -149,7 +146,6 @@ async def resolve_typed_supplier(
             suppliers=result.suggestions,
             raw_text=raw_text,
             lang=lang,
-            allow_unknown=catalog.allow_unknown,
         ),
     )
     return None
@@ -169,12 +165,6 @@ async def resolve_supplier_callback(
     if action == "retype":
         await state.update_data(**{PENDING_SUPPLIER_KEY: None})
         return "retype", None
-
-    if action == "unknown":
-        if not raw_text or (catalog is not None and not catalog.allow_unknown):
-            return "invalid", None
-        await state.update_data(**{PENDING_SUPPLIER_KEY: None})
-        return "picked", PickedSupplier(name=raw_text, in_catalog=False)
 
     if action.startswith("pick:") and catalog is not None:
         try:

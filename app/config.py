@@ -39,10 +39,6 @@ class Settings(BaseSettings):
     warehouse_supplies_chat_id: int | None = Field(default=None, alias="WAREHOUSE_SUPPLIES_CHAT_ID")
     warehouse_meat_chat_id: int | None = Field(default=None, alias="WAREHOUSE_MEAT_CHAT_ID")
 
-    # When a typed product is not in the iiko nomenclature: True lets the user keep it
-    # (the report marks it "⚠️ нет в iiko"), False makes them pick a product from the list.
-    product_allow_unknown: bool = Field(default=True, alias="PRODUCT_ALLOW_UNKNOWN")
-    supplier_allow_unknown: bool = Field(default=True, alias="SUPPLIER_ALLOW_UNKNOWN")
     # Product/supplier pickers: false = plain names only (no emoji, no thumbnail picture).
     picker_show_icons: bool = Field(default=False, alias="PICKER_SHOW_ICONS")
 

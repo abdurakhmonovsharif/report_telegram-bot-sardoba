@@ -196,11 +196,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "ru": "Введите дополнительную информацию или детали накладной вручную.",
         "en": "Enter additional information or invoice details manually.",
     },
-    "supplier_prompt": {
-        "uz": "Yetkazib beruvchini kiriting:",
-        "ru": "Введите поставщика:",
-        "en": "Enter supplier name:",
-    },
     "supplier_prompt_catalog": {
         "uz": "Yetkazib beruvchini tanlang yoki nomini yozing:",
         "ru": "Выберите поставщика или напишите его название:",
@@ -221,10 +216,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "ru": "❗ Поставщика «{text}» нет в списке. Найдите его через поиск или напишите заново.",
         "en": "❗ «{text}» is not in the supplier list. Find it with the search or type it again.",
     },
-    "supplier_unknown_button": {
-        "uz": "➕ Ro'yxatda yo'q: {text}",
-        "ru": "➕ Нет в списке: {text}",
-        "en": "➕ Not in the list: {text}",
+    "supplier_catalog_unavailable": {
+        "uz": "❗ Yetkazib beruvchilar ro'yxati hozircha mavjud emas. Administratorga murojaat qiling.",
+        "ru": "❗ Список поставщиков пока недоступен. Обратитесь к администратору.",
+        "en": "❗ The supplier list is not available yet. Please contact the administrator.",
     },
     "supplier_picked": {
         "uz": "✅ {name}",
@@ -366,10 +361,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "ru": "✏️ Ввести заново",
         "en": "✏️ Type again",
     },
-    "product_unknown_button": {
-        "uz": "➕ Ro'yxatda yo'q: {text}",
-        "ru": "➕ Нет в списке: {text}",
-        "en": "➕ Not in list: {text}",
+    "product_catalog_unavailable": {
+        "uz": "❗ Mahsulotlar ro'yxati hozircha mavjud emas. Administratorga murojaat qiling.",
+        "ru": "❗ Список товаров пока недоступен. Обратитесь к администратору.",
+        "en": "❗ The product list is not available yet. Please contact the administrator.",
     },
     "quantity_prompt_unit": {
         "uz": "Miqdorini kiriting ({unit}). Namuna: {example} yoki {example}*14000",

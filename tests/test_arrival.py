@@ -24,8 +24,19 @@ from app.bot.i18n import t
 from app.bot.keyboards import act_razbora_items_keyboard
 from app.bot.states import ActRazboraStates, ArrivalStates
 from app.core.numeric import format_numeric_value, is_valid_numeric_value
+from app.services.product_catalog import Product, ProductCatalog
 from app.services.report_sender import ReportSender
 from app.services.request_service import ReportDeliveryError
+
+
+def flow_catalog() -> ProductCatalog:
+    """Products the flow tests type; the bot only takes names from the catalog."""
+    return ProductCatalog(
+        products=[
+            Product(id=1, name="ширбоз", warehouse_slug="meat"),
+            Product(id=2, name="Qo'y go'shti", warehouse_slug="meat"),
+        ]
+    )
 
 
 class FakeState:
@@ -162,7 +173,7 @@ class ArrivalFlowTests(unittest.IsolatedAsyncioTestCase):
         state = FakeState({})
 
         product_message = FakeMessage(text="ширбоз", from_user=user)
-        await arrival_product_name(product_message, state, FakeDB())
+        await arrival_product_name(product_message, state, FakeDB(), catalog=flow_catalog())
 
         self.assertIs(state.current_state, ArrivalStates.waiting_quantity)
         self.assertEqual(state.data["current_product_name"], "ширбоз")
@@ -416,7 +427,7 @@ class ActRazboraFlowTests(unittest.IsolatedAsyncioTestCase):
         state = FakeState({})
 
         product_message = FakeMessage(text="Qo'y go'shti", from_user=user)
-        await act_razbora_product_name(product_message, state, FakeDB())
+        await act_razbora_product_name(product_message, state, FakeDB(), catalog=flow_catalog())
 
         self.assertIs(state.current_state, ActRazboraStates.waiting_total_quantity)
         self.assertEqual(state.data["product_name"], "Qo'y go'shti")
