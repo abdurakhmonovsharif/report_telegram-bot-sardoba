@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Path, Query
 from app.api.excel_export import excel_response
 from app.api.dependencies import get_current_admin, get_db
 from app.api.responses import ok, paginated
+from app.core.units import unit_label
 from app.db.database import Database
 from app.services.admin_service import AdminService
 from typing import Any
@@ -72,7 +73,7 @@ def _format_line_items_summary(row: dict[str, Any], *, separator: str = "\n") ->
         return separator.join(
             f"{item['product_name']}: {item['quantity']}*{item['unit_price']}"
             if item.get("unit_price")
-            else f"{item['product_name']}: {item['quantity']}"
+            else f"{item['product_name']}: {item['quantity']} {unit_label(item.get('unit'), 'ru')}".rstrip()
             for item in line_items
         )
 

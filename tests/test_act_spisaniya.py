@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
+from app.api.routes.operations import _format_line_items_summary
 from app.bot.handlers import act_spisaniya as flow
 from app.bot.handlers.start import _normalize_operation_group_target
 from app.bot.i18n import t
@@ -322,6 +323,19 @@ class ReportTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(len(texts), 1)
         self.assertTrue(all(len(text) <= MAX_MESSAGE_LENGTH for text in texts))
         self.assertEqual("\n".join(texts), caption)
+
+
+class LineItemsSummaryTests(unittest.TestCase):
+    def test_unit_is_shown_only_without_a_price(self) -> None:
+        items = [
+            {"product_name": "Помидор", "quantity": "2.5", "unit": "kg"},
+            {"product_name": "Лук", "quantity": "3"},
+            {"product_name": "Мясо", "quantity": "4", "unit": "kg", "unit_price": "100"},
+        ]
+        self.assertEqual(
+            _format_line_items_summary({"line_items": items}, separator="; "),
+            "Помидор: 2.5 кг; Лук: 3; Мясо: 4*100",
+        )
 
 
 if __name__ == "__main__":
