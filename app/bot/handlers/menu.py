@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery
 from app.bot.handlers.common import clear_inline_keyboard, ensure_user
 from app.bot.i18n import t
 from app.bot.keyboards import branch_keyboard, contact_request_keyboard, language_keyboard, main_menu_keyboard
-from app.bot.states import ActRazboraStates, ArrivalStates
+from app.bot.states import ActRazboraStates, ActSpisaniyaStates, ArrivalStates
 from app.config import Settings
 from app.db.database import Database
 
@@ -120,5 +120,51 @@ async def start_act_razbora_flow(
         await callback.message.answer(
             t("select_branch", lang),
             reply_markup=branch_keyboard(branches, "act_razbora:branch", lang=lang, back_callback="nav:main_menu"),
+        )
+    await callback.answer()
+
+
+@router.callback_query(F.data == "menu:act_spisaniya")
+async def start_act_spisaniya_flow(
+    callback: CallbackQuery,
+    state: FSMContext,
+    db: Database,
+    settings: Settings,
+) -> None:
+    user = await ensure_user(db, callback.from_user)
+    lang = user.get("language")
+
+    if not user.get("phone_number"):
+        if callback.message:
+            await callback.message.answer(
+                t("phone_request", "uz"),
+                reply_markup=contact_request_keyboard(user.get("language") or "uz"),
+            )
+        await callback.answer()
+        return
+
+    if not lang:
+        if callback.message:
+            await callback.message.answer(t("choose_language", "uz"), reply_markup=language_keyboard())
+        await callback.answer()
+        return
+
+    await state.clear()
+    branches = await db.list_bot_branches()
+    await state.set_state(ActSpisaniyaStates.selecting_branch)
+    await state.update_data(operation_type="act_spisaniya")
+    await db.log_audit(
+        actor_type="telegram_user",
+        actor_user_id=user["id"],
+        action_type="act_spisaniya_flow_started",
+        entity_type="request_draft",
+        message="Пользователь начал сценарий акта списания в Telegram-боте.",
+    )
+
+    if callback.message:
+        await clear_inline_keyboard(callback)
+        await callback.message.answer(
+            t("select_branch", lang),
+            reply_markup=branch_keyboard(branches, "act_spisaniya:branch", lang=lang, back_callback="nav:main_menu"),
         )
     await callback.answer()

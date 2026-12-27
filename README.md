@@ -59,8 +59,9 @@ Warehouse Telegram groups are normally linked directly from Telegram, not from `
    - `/setgroup supplies`
    - `/setgroup meat`
    - `/setgroup aktrazbora`
+   - `/setgroup aktspisaniya`
 
-The bot stores `chat_id` in the database and starts using that group for matching notifications. Warehouse commands bind warehouse reports; `/setgroup aktrazbora` binds `Акт разбора` reports to that group.
+The bot stores `chat_id` in the database and starts using that group for matching notifications. Warehouse commands bind warehouse reports; `/setgroup aktrazbora` binds `Акт разбора` reports to that group, `/setgroup aktspisaniya` binds `Акт списания` reports.
 
 ## Backend API groups
 

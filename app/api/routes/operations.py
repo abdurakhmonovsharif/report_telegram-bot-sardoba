@@ -17,6 +17,7 @@ router = APIRouter(prefix="/api/v1/operations", tags=["operations"], dependencie
 OPERATION_TYPE_LABELS = {
     "arrival": "Приход",
     "act_razbora": "Акт разбора",
+    "act_spisaniya": "Акт списания",
 }
 
 STATUS_LABELS = {
@@ -59,6 +60,8 @@ def _extract_line_items(row: dict[str, Any]) -> list[dict[str, str]]:
         }
         if unit_price:
             item["unit_price"] = unit_price
+        if raw_item.get("unit"):
+            item["unit"] = str(raw_item["unit"])
         line_items.append(item)
     return line_items
 
@@ -223,9 +226,43 @@ async def list_act_razbora(
     )
 
 
+@router.get("/act-spisaniya")
+async def list_act_spisaniya(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=200),
+    search: str | None = Query(default=None),
+    branch_id: int | None = Query(default=None, ge=1),
+    warehouse_id: int | None = Query(default=None, ge=1),
+    user_id: int | None = Query(default=None, ge=1),
+    user_query: str | None = Query(default=None),
+    product_name: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    with_images: bool = Query(default=False),
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
+    db: Database = Depends(get_db),
+) -> dict:
+    return await _list_operations(
+        db=db,
+        page=page,
+        page_size=page_size,
+        operation_type="act_spisaniya",
+        search=search,
+        branch_id=branch_id,
+        warehouse_id=warehouse_id,
+        user_id=user_id,
+        user_query=user_query,
+        product_name=product_name,
+        status=status,
+        with_images=with_images,
+        date_from=date_from,
+        date_to=date_to,
+    )
+
+
 @router.get("/export")
 async def export_operations(
-    mode: str = Query(default="all", pattern="^(all|arrival|act_razbora)$"),
+    mode: str = Query(default="all", pattern="^(all|arrival|act_razbora|act_spisaniya)$"),
     search: str | None = Query(default=None),
     branch_id: int | None = Query(default=None, ge=1),
     warehouse_id: int | None = Query(default=None, ge=1),

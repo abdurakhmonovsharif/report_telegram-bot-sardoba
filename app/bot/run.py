@@ -8,7 +8,7 @@ from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import BotCommand, BotCommandScopeAllGroupChats, BotCommandScopeAllPrivateChats
 
-from app.bot.handlers import act_razbora, arrival, menu, product_search, start
+from app.bot.handlers import act_razbora, act_spisaniya, arrival, menu, product_search, start
 from app.bot.middlewares.error_middleware import ErrorLoggingMiddleware
 from app.bot import picker_style
 from app.config import get_settings
@@ -28,6 +28,7 @@ def build_dispatcher() -> Dispatcher:
     dispatcher.include_router(menu.router)
     dispatcher.include_router(arrival.router)
     dispatcher.include_router(act_razbora.router)
+    dispatcher.include_router(act_spisaniya.router)
     dispatcher.include_router(product_search.router)
     return dispatcher
 

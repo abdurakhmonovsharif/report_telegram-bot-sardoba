@@ -61,6 +61,26 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "ru": "Акт разбора",
         "en": "Act razbora",
     },
+    "act_spisaniya": {
+        "uz": "Hisobdan chiqarish (Акт списания)",
+        "ru": "Акт списания",
+        "en": "Write-off (Акт списания)",
+    },
+    "act_spisaniya_quantity_prompt_unit": {
+        "uz": "Miqdorini kiriting ({unit}). Namuna: {example}",
+        "ru": "Введите количество ({unit}). Пример: {example}",
+        "en": "Enter quantity ({unit}). Example: {example}",
+    },
+    "act_spisaniya_photo_prompt": {
+        "uz": "Yaroqsiz mahsulot rasmini yuboring. Kamida 1 ta rasm majburiy. Yuklab bo'lgach tugmani bosing.",
+        "ru": "Отправьте фото списываемого товара. Минимум 1 фото обязательно. После загрузки нажмите завершить.",
+        "en": "Upload photos of the written-off product. At least 1 photo is required. Press finish after uploading.",
+    },
+    "act_spisaniya_reason_prompt": {
+        "uz": "Hisobdan chiqarish sababini yozing (500 belgigacha) yoki o'tkazib yuboring.",
+        "ru": "Напишите причину списания (до 500 символов) или пропустите шаг.",
+        "en": "Enter the write-off reason (up to 500 characters) or skip this step.",
+    },
     "change_language": {
         "uz": "Tilni o‘zgartirish",
         "ru": "Сменить язык",
@@ -317,9 +337,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Please use the buttons.",
     },
     "setgroup_usage": {
-        "uz": "Guruhda /setgroup bar, /setgroup kitchen, /setgroup supplies, /setgroup meat yoki /setgroup aktrazbora ko'rinishida yuboring. Filial oshxonasi uchun: /setgroup kitchen geofizika (gijduvon, severniy, mk5).",
-        "ru": "В группе отправьте /setgroup bar, /setgroup kitchen, /setgroup supplies, /setgroup meat или /setgroup aktrazbora. Для кухни филиала: /setgroup kitchen geofizika (gijduvon, severniy, mk5).",
-        "en": "In the group send /setgroup bar, /setgroup kitchen, /setgroup supplies, /setgroup meat or /setgroup aktrazbora. For a branch kitchen: /setgroup kitchen geofizika (gijduvon, severniy, mk5).",
+        "uz": "Guruhda /setgroup bar, /setgroup kitchen, /setgroup supplies, /setgroup meat, /setgroup aktrazbora yoki /setgroup aktspisaniya ko'rinishida yuboring. Filial oshxonasi uchun: /setgroup kitchen geofizika (gijduvon, severniy, mk5).",
+        "ru": "В группе отправьте /setgroup bar, /setgroup kitchen, /setgroup supplies, /setgroup meat, /setgroup aktrazbora или /setgroup aktspisaniya. Для кухни филиала: /setgroup kitchen geofizika (gijduvon, severniy, mk5).",
+        "en": "In the group send /setgroup bar, /setgroup kitchen, /setgroup supplies, /setgroup meat, /setgroup aktrazbora or /setgroup aktspisaniya. For a branch kitchen: /setgroup kitchen geofizika (gijduvon, severniy, mk5).",
     },
     "setgroup_group_only": {
         "uz": "Bu buyruq faqat guruh ichida ishlaydi.",
@@ -332,9 +352,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Only a group admin can use this command.",
     },
     "setgroup_unknown_warehouse": {
-        "uz": "Noto'g'ri guruh turi. Ruxsat etilgan qiymatlar: bar, kitchen, supplies, meat, aktrazbora.",
-        "ru": "Неверный тип группы. Допустимые значения: bar, kitchen, supplies, meat, aktrazbora.",
-        "en": "Unknown group type. Allowed values: bar, kitchen, supplies, meat, aktrazbora.",
+        "uz": "Noto'g'ri guruh turi. Ruxsat etilgan qiymatlar: bar, kitchen, supplies, meat, aktrazbora, aktspisaniya.",
+        "ru": "Неверный тип группы. Допустимые значения: bar, kitchen, supplies, meat, aktrazbora, aktspisaniya.",
+        "en": "Unknown group type. Allowed values: bar, kitchen, supplies, meat, aktrazbora, aktspisaniya.",
     },
     "product_search_button": {
         "uz": "🔎 Mahsulotni qidirish",
@@ -397,9 +417,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Nothing found",
     },
     "product_search_start_first": {
-        "uz": "Avval botda Prixod yoki Akt razbora ni boshlang",
-        "ru": "Сначала начните Приход или Акт разбора в боте",
-        "en": "Start an arrival or act razbora in the bot first",
+        "uz": "Avval botda Prixod, Akt razbora yoki Akt spisaniya ni boshlang",
+        "ru": "Сначала начните Приход, Акт разбора или Акт списания",
+        "en": "Start an arrival, act razbora or write-off first",
     },
     "setgroup_success": {
         "uz": "\"{warehouse}\" skladi ushbu guruhga biriktirildi.",

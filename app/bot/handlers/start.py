@@ -35,6 +35,20 @@ ACT_RAZBORA_SETGROUP_ALIASES = {
     "act-razbora",
     "актразбора",
 }
+ACT_SPISANIYA_SETGROUP_ALIASES = {
+    "aktspisaniya",
+    "akt_spisaniya",
+    "akt-spisaniya",
+    "actspisaniya",
+    "act_spisaniya",
+    "act-spisaniya",
+    "spisaniya",
+    "spisanie",
+    "актсписания",
+    "актсписание",
+    "списания",
+    "списание",
+}
 
 
 async def _ensure_avatar(bot: Bot, db: Database, telegram_id: int) -> None:
@@ -117,6 +131,8 @@ def _normalize_operation_group_target(value: str) -> str | None:
     )
     if normalized in ACT_RAZBORA_SETGROUP_ALIASES:
         return "act_razbora"
+    if normalized in ACT_SPISANIYA_SETGROUP_ALIASES:
+        return "act_spisaniya"
     return None
 
 
@@ -310,7 +326,7 @@ async def setgroup_command(
     raw_parts = (command.args or "").strip().split(maxsplit=1) if command else []
     raw_slug = raw_parts[0] if raw_parts else ""
     operation_type = _normalize_operation_group_target(raw_slug)
-    if operation_type == "act_razbora":
+    if operation_type is not None:
         updated = await db.bind_operation_group(
             operation_type=operation_type,
             group_chat_id=int(message.chat.id),
@@ -344,7 +360,7 @@ async def setgroup_command(
             },
         )
 
-        await message.answer(t("setgroup_operation_success", lang, operation=t("act_razbora", lang)))
+        await message.answer(t("setgroup_operation_success", lang, operation=t(operation_type, lang)))
         return
 
     warehouse_slug = db.settings.normalize_warehouse_slug(raw_slug)

@@ -28,6 +28,7 @@ def main_menu_keyboard(lang: str) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.button(text=t("arrival", lang), callback_data="menu:arrival")
     builder.button(text=t("act_razbora", lang), callback_data="menu:act_razbora")
+    builder.button(text=t("act_spisaniya", lang), callback_data="menu:act_spisaniya")
     builder.button(text=t("change_language", lang), callback_data="menu:language")
     builder.adjust(1)
     return builder.as_markup()
@@ -74,19 +75,23 @@ def warehouse_keyboard(
     return builder.as_markup()
 
 
-def arrival_photo_keyboard(lang: str, *, back_callback: str | None = None) -> InlineKeyboardMarkup:
+def arrival_photo_keyboard(
+    lang: str, *, back_callback: str | None = None, prefix: str = "arrival"
+) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
-    builder.button(text=t("finish_upload", lang), callback_data="arrival:photos_done", style="success")
+    builder.button(text=t("finish_upload", lang), callback_data=f"{prefix}:photos_done", style="success")
     if back_callback:
         builder.button(text=t("back", lang), callback_data=back_callback)
     builder.adjust(1)
     return builder.as_markup()
 
 
-def arrival_items_keyboard(lang: str, *, back_callback: str | None = None) -> InlineKeyboardMarkup:
+def arrival_items_keyboard(
+    lang: str, *, back_callback: str | None = None, prefix: str = "arrival"
+) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
-    builder.button(text=t("arrival_add_more", lang), callback_data="arrival:add_more")
-    builder.button(text=t("arrival_continue", lang), callback_data="arrival:items_done", style="success")
+    builder.button(text=t("arrival_add_more", lang), callback_data=f"{prefix}:add_more")
+    builder.button(text=t("arrival_continue", lang), callback_data=f"{prefix}:items_done", style="success")
     if back_callback:
         builder.button(text=t("back", lang), callback_data=back_callback)
     builder.adjust(2, 1)

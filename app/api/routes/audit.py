@@ -33,6 +33,7 @@ ACTION_TYPE_LABELS = {
     "language_selected": "Выбор языка",
     "arrival_flow_started": "Начало прихода",
     "act_razbora_flow_started": "Начало акта разбора",
+    "act_spisaniya_flow_started": "Начало акта списания",
     "request_photo_uploaded": "Загрузка изображения",
     "request_created": "Создание операции",
     "request_report_sent": "Отправка отчета",

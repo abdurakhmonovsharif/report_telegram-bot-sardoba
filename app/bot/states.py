@@ -27,3 +27,14 @@ class ActRazboraStates(StatesGroup):
     waiting_nomenclature_quantity = State()
     confirming_items = State()
     waiting_date = State()
+
+
+class ActSpisaniyaStates(StatesGroup):
+    selecting_branch = State()
+    selecting_warehouse = State()
+    waiting_product_name = State()
+    waiting_quantity = State()
+    confirming_items = State()
+    collecting_photos = State()
+    waiting_date = State()
+    waiting_reason = State()

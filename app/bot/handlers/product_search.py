@@ -35,7 +35,7 @@ from app.bot.picker_style import SUPPLIER_EMOJI, show_icons, with_icon
 from app.config import Settings
 from app.core.product_icons import product_icon
 from app.core.units import unit_label
-from app.bot.states import ActRazboraStates, ArrivalStates
+from app.bot.states import ActRazboraStates, ActSpisaniyaStates, ArrivalStates
 from app.db.database import Database
 from app.services.product_catalog import ProductCatalog
 from app.services.supplier_catalog import SupplierCatalog
@@ -51,7 +51,11 @@ WAREHOUSE_LABELS = {
 
 PAGE_SIZE = 50
 
-ARRIVAL_PRODUCT_STATES = {ArrivalStates.waiting_product_name.state}
+# Steps that search in the warehouse chosen earlier in the flow.
+WAREHOUSE_PRODUCT_STATES = {
+    ArrivalStates.waiting_product_name.state,
+    ActSpisaniyaStates.waiting_product_name.state,
+}
 SUPPLIER_STATES = {ArrivalStates.waiting_supplier.state}
 ACT_PRODUCT_STATES = {
     ActRazboraStates.waiting_product_name.state,
@@ -65,7 +69,7 @@ async def _warehouse_scope(state: FSMContext | None) -> tuple[bool, str | None]:
         return False, None
     current = await state.get_state()
     data = await state.get_data()
-    if current in ARRIVAL_PRODUCT_STATES:
+    if current in WAREHOUSE_PRODUCT_STATES:
         return True, data.get("warehouse_slug")
     if current in ACT_PRODUCT_STATES:
         return True, "meat"

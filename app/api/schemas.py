@@ -49,6 +49,7 @@ class StatsOut(BaseModel):
     requests_total: int
     arrivals_total: int
     transfers_total: int
+    writeoffs_total: int = 0
     errors_total: int
     errors_last_24h: int
 
@@ -79,6 +80,7 @@ class DashboardSummaryOut(BaseModel):
     today_active_users: int
     total_arrivals: int
     total_transfers: int
+    total_writeoffs: int = 0
     today_operations: int
     total_images: int
     operations_with_images: int

@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS warehouses (
 );
 
 CREATE TABLE IF NOT EXISTS operation_group_bindings (
-    operation_type TEXT PRIMARY KEY CHECK (operation_type IN ('act_razbora')),
+    operation_type TEXT PRIMARY KEY CHECK (operation_type IN ('act_razbora', 'act_spisaniya')),
     group_chat_id BIGINT NOT NULL,
     group_chat_title TEXT,
     group_linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS warehouse_branch_group_bindings (
 CREATE TABLE IF NOT EXISTS requests (
     id BIGSERIAL PRIMARY KEY,
     code TEXT UNIQUE,
-    operation_type TEXT NOT NULL CHECK (operation_type IN ('arrival', 'act_razbora')),
+    operation_type TEXT NOT NULL CHECK (operation_type IN ('arrival', 'act_razbora', 'act_spisaniya')),
     branch TEXT NOT NULL,
     warehouse TEXT NOT NULL,
     branch_id BIGINT REFERENCES branches (id) ON DELETE SET NULL,

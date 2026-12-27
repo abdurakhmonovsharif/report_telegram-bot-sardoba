@@ -12,13 +12,22 @@ from aiogram.types import InputMediaPhoto
 
 from app.config import Settings
 from app.core.numeric import format_numeric_value, is_valid_numeric_value
+from app.core.units import unit_label
 from app.db.database import Database
 
 
 OPERATION_LABELS = {
     "arrival": "Prixod",
     "act_razbora": "Акт разбора",
+    "act_spisaniya": "Акт списания",
 }
+
+# Operations with one group of their own instead of a group per warehouse.
+OPERATION_GROUP_TYPES = frozenset({"act_razbora", "act_spisaniya"})
+
+# Telegram limits: text under a photo and a plain message.
+MAX_CAPTION_LENGTH = 1024
+MAX_MESSAGE_LENGTH = 4096
 
 NOT_IN_CATALOG_MARK = " ⚠️ нет в iiko"
 
@@ -40,15 +49,16 @@ class ReportSender:
         user_record: dict,
     ) -> None:
         branch = request_record["branch"]
-        if request_record.get("operation_type") == "act_razbora":
-            group_binding = await self.db.get_operation_group_binding("act_razbora")
+        operation_type = request_record.get("operation_type")
+        if operation_type in OPERATION_GROUP_TYPES:
+            group_binding = await self.db.get_operation_group_binding(operation_type)
             target_group_id = (
                 int(group_binding["group_chat_id"])
                 if group_binding and group_binding.get("group_chat_id") is not None
                 else self.settings.default_report_chat_id
             )
             if target_group_id is None:
-                raise ValueError("No Telegram group mapping for act_razbora reports")
+                raise ValueError(f"No Telegram group mapping for {operation_type} reports")
 
             await self._deliver(
                 request_record=request_record,
@@ -156,6 +166,12 @@ class ReportSender:
             raise last_error
 
     async def _send_report_payload(self, *, target_group_id: int, file_ids: list[str], caption: str) -> None:
+        if not file_ids or len(caption) > MAX_CAPTION_LENGTH:
+            text_parts = self._split_message(caption)
+            caption = ""
+        else:
+            text_parts = []
+
         if file_ids:
             remaining = list(file_ids)
             first_batch = True
@@ -168,20 +184,36 @@ class ReportSender:
                     await self.bot.send_photo(
                         chat_id=target_group_id,
                         photo=chunk[0],
-                        caption=caption if first_batch else None,
+                        caption=(caption or None) if first_batch else None,
                     )
                 else:
                     media = [
                         InputMediaPhoto(
                             media=file_id,
-                            caption=caption if first_batch and index == 0 else None,
+                            caption=(caption or None) if first_batch and index == 0 else None,
                         )
                         for index, file_id in enumerate(chunk)
                     ]
                     await self.bot.send_media_group(chat_id=target_group_id, media=media)
                 first_batch = False
-        else:
-            await self.bot.send_message(chat_id=target_group_id, text=caption)
+
+        for text in text_parts:
+            await self.bot.send_message(chat_id=target_group_id, text=text)
+
+    @staticmethod
+    def _split_message(text: str) -> list[str]:
+        """Cut a long report between lines, so no HTML tag is broken."""
+        parts: list[str] = []
+        current = ""
+        for line in text.split("\n"):
+            candidate = f"{current}\n{line}" if current else line
+            if current and len(candidate) > MAX_MESSAGE_LENGTH:
+                parts.append(current)
+                candidate = line
+            current = candidate
+        if current:
+            parts.append(current)
+        return parts
 
     @staticmethod
     def _extract_file_ids(photos: list[str | Mapping[str, Any]]) -> list[str]:
@@ -201,6 +233,12 @@ class ReportSender:
             return self._build_act_razbora_caption(
                 request_record=request_record,
                 user_record=user_record,
+            )
+        if request_record.get("operation_type") == "act_spisaniya":
+            return self._build_act_spisaniya_caption(
+                request_record=request_record,
+                user_record=user_record,
+                photos_count=photos_count,
             )
 
         display_date = self._format_display_date(request_record)
@@ -307,6 +345,8 @@ class ReportSender:
             }
             if unit_price:
                 line_item["unit_price"] = unit_price
+            if raw_item.get("unit"):
+                line_item["unit"] = str(raw_item["unit"])
             if raw_item.get("in_catalog") is False:
                 line_item["not_in_catalog"] = "1"
             line_items.append(line_item)
@@ -331,7 +371,7 @@ class ReportSender:
 
     @staticmethod
     def _format_operation_header(operation_type: str) -> str:
-        icon = "📦" if operation_type == "arrival" else "🧾"
+        icon = "🧾" if operation_type == "act_razbora" else "📦"
         label = OPERATION_LABELS.get(operation_type, "Операция")
         return f"{icon} <b>{escape(label)}</b>"
 
@@ -398,6 +438,44 @@ class ReportSender:
                 "",
                 self._format_detail_line("👤", "Отправитель", user_record.get("name")),
                 self._format_detail_line("📞", "Телефон", user_record.get("phone_number")),
+            ]
+        )
+        return "\n".join(lines)
+
+    @staticmethod
+    def _format_unit_line_item(line_item: Mapping[str, Any]) -> str:
+        product_name = escape(str(line_item.get("product_name") or "").strip() or "Нет данных")
+        quantity = ReportSender._format_numeric_display(line_item.get("quantity"), fallback="Нет данных")
+        amount = escape(f"{quantity} {unit_label(line_item.get('unit'), 'ru')}".strip())
+        marker = NOT_IN_CATALOG_MARK if line_item.get("not_in_catalog") else ""
+        return f"• {product_name} — {amount}{marker}"
+
+    def _build_act_spisaniya_caption(
+        self,
+        *,
+        request_record: dict,
+        user_record: dict,
+        photos_count: int,
+    ) -> str:
+        line_items = self._extract_line_items(request_record)
+        lines = [
+            self._format_operation_header("act_spisaniya"),
+            "",
+            self._format_detail_line("📆", "Дата", self._format_display_date(request_record)),
+            self._format_detail_line("📍", "Филиал", request_record.get("branch")),
+            self._format_detail_line("♻️", "Склад списания", request_record.get("warehouse")),
+            "",
+            "⚠️ <b>Номенклатура:</b>",
+            *([self._format_unit_line_item(item) for item in line_items] or ["Нет данных"]),
+            "",
+        ]
+        if request_record.get("comment"):
+            lines.append(self._format_detail_line("💬", "Причина", request_record["comment"]))
+        lines.extend(
+            [
+                self._format_detail_line("👤", "Отправитель", user_record.get("name")),
+                self._format_detail_line("📞", "Телефон", user_record.get("phone_number")),
+                self._format_detail_line("📷", "Фото", self._format_photos_status(photos_count)),
             ]
         )
         return "\n".join(lines)
